@@ -35,7 +35,7 @@ import stat
 import sys
 
 from .colors import STYLES
-from .datablock import EMPTY_DATABLOCK, DataBlock
+from .datablock import DataBlock
 from .options import Options
 from .utils import get_line_offsets, to_str
 
@@ -46,9 +46,11 @@ PRE = -1
 MATCH = 0
 POST = 1
 
-
 # Target amount of data to read into memory at a time.
 READ_BLOCKSIZE = 16 * 1024 * 1024
+
+# Initialize an empty datablock
+EMPTY_DATABLOCK = DataBlock()
 
 
 class GrepText:
