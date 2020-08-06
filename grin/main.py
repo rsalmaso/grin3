@@ -67,11 +67,8 @@ class GrepText:
         self.regex = regex
         # An equivalent regex with multiline enabled.
         self.regex_m = re.compile(regex.pattern, regex.flags | re.MULTILINE)
-
         # The options object from parsing the configuration and command line.
-        if options is None:
-            options = Options()
-        self.options = options
+        self.options = Options() if options is None else options
 
     def read_block_with_context(self, prev, fp, fp_size, encoding):
         """Read a block of data from the file, along with some surrounding
