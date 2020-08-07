@@ -26,6 +26,7 @@
 # SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 import argparse
+from dataclasses import dataclass
 import fnmatch
 import gzip
 import os
@@ -34,18 +35,24 @@ import shlex
 import sys
 
 from .main import GrepText
+from .options import Options
 from .recognizer import get_recognizer
 from .utils import deprecate_option, get_regex
 
 __all__ = ["get_filenames", "get_grin_arg_parser"]
 
 
-def get_filenames(args):
+@dataclass
+class GrinOptions(Options):
+    pass
+
+
+def get_filenames(options):
     """Generate the filenames to grep.
 
     Parameters
     ----------
-    args : Namespace
+    args : Options
         The commandline arguments object.
 
     Yields
@@ -60,22 +67,22 @@ def get_filenames(args):
     """
     files = []
     # If the user has given us a file with filenames, consume them first.
-    if args.files_from_file is not None:
-        if args.files_from_file == "-":
+    if options.files_from_file is not None:
+        if options.files_from_file == "-":
             files_file = sys.stdin
             should_close = False
-        elif os.path.exists(args.files_from_file):
-            files_file = open(args.files_from_file)
+        elif os.path.exists(options.files_from_file):
+            files_file = open(options.files_from_file)
             should_close = True
         else:
-            raise IOError(2, "No such file: %r" % args.files_from_file)
+            raise IOError(2, "No such file: %r" % options.files_from_file)
 
         try:
             # Remove ''
             # XXX: how can I detect bad filenames? One user accidentally ran
             # grin -f against a binary file and got an unhelpful error message
             # later.
-            if args.null_separated:
+            if options.null_separated:
                 files.extend([x.strip() for x in files_file.read().split("\0")])
             else:
                 files.extend([x.strip() for x in files_file])
@@ -84,8 +91,8 @@ def get_filenames(args):
                 files_file.close()
 
     # Now add the filenames provided on the command line itself.
-    files.extend(args.files)
-    if args.sys_path:
+    files.extend(options.files)
+    if options.sys_path:
         files.extend(sys.path)
     # Make sure we don't have any empty strings lying around.
     # Also skip certain special null files which may be added by programs like
@@ -103,18 +110,18 @@ def get_filenames(args):
 
     # Go over our list of filenames and see if we can recognize each as
     # something we want to grep.
-    fr = get_recognizer(args)
+    fr = get_recognizer(options)
     for fn in files:
         # Special case text stdin.
         if fn == "-":
             yield fn, "text"
             continue
         kind = fr.recognize(fn, None)
-        if kind in ("text", "gzip") and fnmatch.fnmatch(os.path.basename(fn), args.include):
+        if kind in ("text", "gzip") and fnmatch.fnmatch(os.path.basename(fn), options.include):
             yield fn, kind
         elif kind == "directory":
             for filename, k in fr.walk(fn):
-                if k in ("text", "gzip") and fnmatch.fnmatch(os.path.basename(filename), args.include):
+                if k in ("text", "gzip") and fnmatch.fnmatch(os.path.basename(filename), options.include):
                     yield filename, k
         # XXX: warn about other files?
         # XXX: handle binary?
@@ -389,35 +396,62 @@ def get_grin_arg_parser(parser=None):
     return parser
 
 
+def get_grin_config(argv=None):
+    if argv is None:
+        # Look at the GRIN_ARGS environment variable for more arguments.
+        env_args = shlex.split(os.getenv("GRIN_ARGS", ""))
+        argv = [sys.argv[0]] + env_args + sys.argv[1:]
+    parser = get_grin_arg_parser()
+    args = parser.parse_args(argv[1:])
+    use_term_color = not args.no_color and sys.stdout.isatty() and (os.environ.get("TERM") != "dumb")
+
+    # handle deprecated --{no,use,force}-color options
+    isatty = sys.stdout.isatty() and (os.environ.get("TERM") != "dumb")
+    if "--no-color" in argv or "--use-color" in argv or "--force-color" in argv:
+        args.use_color = args.force_color or (not args.no_color and isatty)
+    else:
+        args.use_color = (args.color == "auto" and isatty) or args.color == "always"
+
+    return GrinOptions(
+        before_context=args.context if args.context is not None else args.before_context,
+        after_context=args.context if args.context is not None else args.after_context,
+        use_color=args.force_color or use_term_color,
+        show_line_numbers=args.show_line_numbers,
+        show_match=args.show_match,
+        show_filename=args.show_filename,
+        show_emacs=args.show_emacs,
+        skip_hidden_dirs=args.skip_hidden_dirs,
+        skip_hidden_files=args.skip_hidden_files,
+        skip_backup_files=args.skip_backup_files,
+        skip_dirs=set([x for x in args.skip_dirs.split(",") if x]),
+        skip_exts=set([x for x in args.skip_exts.split(",") if x]),
+        skip_symlink_files=not args.follow_symlinks,
+        skip_symlink_dirs=not args.follow_symlinks,
+        re_flags=args.re_flags,
+        regex=args.regex,
+        files=args.files,
+        files_from_file=args.files_from_file,
+        null_separated=args.null_separated,
+        include=args.include,
+        sys_path=args.sys_path,
+    )
+
+
 def main(argv=None):
     try:
-        if argv is None:
-            # Look at the GRIN_ARGS environment variable for more arguments.
-            env_args = shlex.split(os.getenv("GRIN_ARGS", ""))
-            argv = [sys.argv[0]] + env_args + sys.argv[1:]
-        parser = get_grin_arg_parser()
-        args = parser.parse_args(argv[1:])
-        if args.context is not None:
-            args.before_context = args.context
-            args.after_context = args.context
+        options = get_grin_config(argv)
+        regex = get_regex(options)
+        g = GrepText(regex, options)
 
-        # handle deprecated --{no,use,force}-color options
-        isatty = sys.stdout.isatty() and (os.environ.get("TERM") != "dumb")
-        if "--no-color" in sys.argv or "--use-color" in sys.argv or "--force-color" in sys.argv:
-            args.use_color = args.force_color or (not args.no_color and isatty)
-        else:
-            args.use_color = (args.color == "auto" and isatty) or args.color == "always"
-
-        regex = get_regex(args)
-        g = GrepText(regex, args)
         openers = dict(text=open, gzip=gzip.open)
-        for filename, kind in get_filenames(args):
-            try:
-                report = g.grep_a_file(filename, opener=openers[kind], encoding=args.encoding)
-            except (OSError, EOFError):
-                if kind != "gzip":
-                    raise  # probably shouldn't happen; something weird
-                report = g.grep_a_file(filename, opener=openers["text"], encoding=args.encoding)
+        for filename, kind in get_filenames(options):
+            if kind in ["text", "gzip"]:
+                try:
+                    report = g.grep_a_file(filename, opener=openers[kind])
+                except (OSError, EOFError):
+                    if kind != "gzip":
+                        raise  # probably shouldn't happen; something weird
+                    report = g.grep_a_file(filename, opener=openers["text"])
             sys.stdout.write(report)
     except KeyboardInterrupt:
         raise SystemExit(0)

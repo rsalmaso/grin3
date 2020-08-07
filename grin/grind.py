@@ -26,15 +26,23 @@
 # SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 import argparse
+from dataclasses import dataclass, field
 import fnmatch
 import os
 import shlex
 import sys
 
+from .options import Options
 from .recognizer import get_recognizer
 from .utils import deprecate_option
 
 __all__ = ["get_grind_arg_parser"]
+
+
+@dataclass
+class GrindOptions(Options):
+    dirs: list[str] = field(default_factory=list)
+    glob: str = "*"
 
 
 def get_grind_arg_parser(parser=None):
@@ -166,28 +174,38 @@ def print_null(filename):
     sys.stdout.write("\0")
 
 
+def get_grind_config(argv=None):
+    if argv is None:
+        # Look at the GRIND_ARGS environment variable for more arguments.
+        env_args = shlex.split(os.getenv("GRIND_ARGS", ""))
+        argv = [sys.argv[0]] + env_args + sys.argv[1:]
+    parser = get_grind_arg_parser()
+    args = parser.parse_args(argv[1:])
+    options = GrindOptions(
+        dirs=args.dirs,
+        glob=args.glob,
+        null_separated=args.null_separated,
+        sys_path=args.sys_path,
+        skip_hidden_dirs=args.skip_hidden_dirs,
+        skip_hidden_files=args.skip_hidden_files,
+        skip_backup_files=args.skip_backup_files,
+        skip_dirs=set([x for x in args.skip_dirs.split(",") if x]),
+        skip_exts=set([x for x in args.skip_exts.split(",") if x]),
+        skip_symlink_files=not args.follow_symlinks,
+        skip_symlink_dirs=not args.follow_symlinks,
+    )
+    return options
+
+
 def main(argv=None):
     try:
-        if argv is None:
-            # Look at the GRIND_ARGS environment variable for more arguments.
-            env_args = shlex.split(os.getenv("GRIND_ARGS", ""))
-            argv = [sys.argv[0]] + env_args + sys.argv[1:]
-        parser = get_grind_arg_parser()
-        args = parser.parse_args(argv[1:])
-
+        options = get_grind_config(argv)
         # Define the output function.
-        if args.null_separated:
-            output = print_null
-        else:
-            output = print
-
-        if args.sys_path:
-            args.dirs.extend(sys.path)
-
-        fr = get_recognizer(args)
-        for dir in args.dirs:
+        output = print_null if options.null_separated else print
+        fr = get_recognizer(options)
+        for dir in options.dirs:
             for filename, _ in fr.walk(dir):
-                if fnmatch.fnmatch(os.path.basename(filename), args.glob):
+                if fnmatch.fnmatch(os.path.basename(filename), options.glob):
                     output(filename)
     except KeyboardInterrupt:
         raise SystemExit(0)

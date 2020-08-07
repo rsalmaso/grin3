@@ -50,3 +50,10 @@ class Options:
     re_flags: list[re.RegexFlag] = field(default_factory=list)
     fixed_string: bool = False
     word_regexp: bool = False
+    use_color: bool = False
+    regex: str = ""
+    files: list[str] = field(default_factory=list)
+    sys_path: bool = False
+    files_from_file: str | None = None
+    null_separated: bool = False
+    include: str = "*"

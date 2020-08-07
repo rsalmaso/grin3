@@ -293,28 +293,32 @@ class FileRecognizer:
                     yield fn, k
 
 
-def get_recognizer(args):
+def get_recognizer(options):
     """Get the file recognizer object from the configured options."""
 
     # always convert to set
-    skip_dirs = set([x for x in args.skip_dirs.split(",") if x] if isinstance(args.skip_dirs, str) else args.skip_dirs)
-    skip_exts = set([x for x in args.skip_exts.split(",") if x] if isinstance(args.skip_exts, str) else args.skip_exts)
+    skip_dirs = set(
+        [x for x in options.skip_dirs.split(",") if x] if isinstance(options.skip_dirs, str) else options.skip_dirs,
+    )
+    skip_exts = set(
+        [x for x in options.skip_exts.split(",") if x] if isinstance(options.skip_exts, str) else options.skip_exts,
+    )
 
     # handle deprecated --[no-]-skip-backup-files option
-    if args.skip_backup_files:
+    if options.skip_backup_files:
         skip_exts.add("~")
-    elif not args.skip_backup_files:
+    elif not options.skip_backup_files:
         try:
             skip_exts.remove("~")
         except KeyError:
             pass
 
     return FileRecognizer(
-        skip_hidden_files=args.skip_hidden_files,
-        skip_hidden_dirs=args.skip_hidden_dirs,
+        skip_hidden_files=options.skip_hidden_files,
+        skip_hidden_dirs=options.skip_hidden_dirs,
         skip_dirs=skip_dirs,
         skip_exts=skip_exts,
-        skip_symlink_files=not args.follow_symlinks,
-        skip_symlink_dirs=not args.follow_symlinks,
-        include=getattr(args, "include", None),
+        skip_symlink_files=options.skip_symlink_files,
+        skip_symlink_dirs=options.skip_symlink_dirs,
+        include=options.include,
     )

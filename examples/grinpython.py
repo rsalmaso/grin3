@@ -3,6 +3,7 @@
 Transform Python code by omitting strings, comments, and/or code.
 """
 
+from dataclasses import dataclass, field
 from io import BytesIO
 import os
 import shlex
@@ -15,24 +16,21 @@ import grin
 __version__ = "1.2"
 
 
+@dataclass
 class Transformer:
-    """
-    Transform Python files to remove certain features.
-    """
+    """Transform Python files to remove certain features."""
 
-    def __init__(self, python_code, comments, strings):
-        # Keep code.
-        self.python_code = python_code
-        # Keep comments.
-        self.comments = comments
-        # Keep strings.
-        self.strings = strings
+    python_code: bool  # Keep code.
+    comments: bool  # Keep comments.
+    strings: bool  # Keep strings.
+    # A table for the translate() function that replaces all non-whitespace
+    # characters with spaces.
+    space_table: str = field(init=False)
 
+    def __post_init__(self):
         table = [" "] * 256
         for s in string.whitespace:
             table[ord(s)] = s
-        # A table for the translate() function that replaces all non-whitespace
-        # characters with spaces.
         self.space_table = "".join(table)
 
     def keep_token(self, kind):
@@ -83,9 +81,7 @@ class Transformer:
 
 
 def get_grinpython_arg_parser(parser=None):
-    """
-    Create the command-line parser.
-    """
+    """Create the command-line parser."""
     parser = grin.get_grin_arg_parser(parser)
     parser.set_defaults(include="*.py")
     parser.description = "Search Python code with strings, comments, and/or code removed."
@@ -110,24 +106,39 @@ def get_grinpython_arg_parser(parser=None):
     return parser
 
 
-def grinpython_main(argv=None):
+@dataclass
+class GrinpythonOptions(grin.options.Options):
+    python_code: bool = False
+    comments: bool = False
+    strings: bool = False
+
+
+def get_grinpython_config(argv):
     if argv is None:
         # Look at the GRIN_ARGS environment variable for more arguments.
         env_args = shlex.split(os.getenv("GRIN_ARGS", ""))
         argv = [sys.argv[0]] + env_args + sys.argv[1:]
     parser = get_grinpython_arg_parser()
     args = parser.parse_args(argv[1:])
-    if args.context is not None:
-        args.before_context = args.context
-        args.after_context = args.context
     _isatty = not args.no_color and sys.stdout.isatty() and (os.environ.get("TERM") != "dumb")
-    args.use_color = args.force_color or _isatty
+    options = GrinpythonOptions(
+        before_context=args.context if args.context is not None else 0,
+        after_context=args.context if args.context is not None else 0,
+        use_color=args.force_color or _isatty,
+        python_code=args.python_code,
+        comments=args.comments,
+        strings=args.strings,
+    )
+    return options
 
-    xform = Transformer(args.python_code, args.comments, args.strings)
 
-    regex = grin.get_regex(args)
-    g = grin.GrepText(regex, args)
-    for filename, kind in grin.get_filenames(args):
+def main(argv=None):
+    options = get_grinpython_config(argv)
+    xform = Transformer(python_code=options.python_code, comments=options.comments, strings=options.strings)
+
+    regex = grin.get_regex(options)
+    g = grin.GrepText(regex, options)
+    for filename, kind in grin.get_filenames(options):
         if kind == "text":
             # Ignore gzipped files.
             report = g.grep_a_file(filename, opener=xform)
@@ -135,4 +146,4 @@ def grinpython_main(argv=None):
 
 
 if __name__ == "__main__":
-    grinpython_main()
+    main()

@@ -92,13 +92,13 @@ def get_line_offsets(block):
                 line_count += 1
 
 
-def get_regex(args):
+def get_regex(options):
     """Get the compiled regex object to search with."""
     # Combine all of the flags.
     flags = 0
-    for flag in args.re_flags:
+    for flag in options.re_flags:
         flags |= flag
-    pattern = re.escape(args.regex) if args.fixed_string else args.regex
-    if args.word_regexp:
+    pattern = re.escape(options.regex) if options.fixed_string else options.regex
+    if options.word_regexp:
         pattern = r"\b" + pattern + r"\b"
     return re.compile(pattern, flags)
