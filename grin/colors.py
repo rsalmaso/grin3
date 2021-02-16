@@ -26,27 +26,28 @@
 # SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
-__all__ = ["colorize"]
+__all__ = ["Color", "Style", "STYLES"]
 
 
-COLOR_TABLE = [
-    "black",
-    "red",
-    "green",
-    "yellow",
-    "blue",
-    "magenta",
-    "cyan",
-    "white",
-    "default",
-]
-COLOR_STYLE = {
-    "filename": dict(fg="green", bold=True),
-    "searchterm": dict(fg="black", bg="yellow"),
-}
+from dataclasses import dataclass
+from enum import IntEnum
+from typing import Optional
 
 
-def colorize(s, fg=None, bg=None, bold=False, underline=False, reverse=False):
+class Color(IntEnum):
+    BLACK = 0
+    RED = 1
+    GREEN = 2
+    YELLOW = 3
+    BLUE = 4
+    MAGENTA = 5
+    CYAN = 6
+    WHITE = 7
+    DEFAULT = 8
+
+
+@dataclass
+class Style:
     """Wraps a string with ANSI color escape sequences corresponding to the
     style parameters given.
 
@@ -54,7 +55,6 @@ def colorize(s, fg=None, bg=None, bold=False, underline=False, reverse=False):
 
     Parameters
     ----------
-    s : str
     fg : str
         Foreground color of the text.  One of (black, red, green, yellow, blue,
         magenta, cyan, white, default)
@@ -66,25 +66,51 @@ def colorize(s, fg=None, bg=None, bold=False, underline=False, reverse=False):
         Whether or not to underline the text.
     reverse : bool
         Whether or not to show the text in reverse video.
-
-    Returns
-    -------
-    A string with embedded color escape sequences.
     """
 
-    style_fragments = []
-    if fg in COLOR_TABLE:
-        # Foreground colors go from 30-39
-        style_fragments.append(COLOR_TABLE.index(fg) + 30)
-    if bg in COLOR_TABLE:
-        # Background colors go from 40-49
-        style_fragments.append(COLOR_TABLE.index(bg) + 40)
-    if bold:
-        style_fragments.append(1)
-    if underline:
-        style_fragments.append(4)
-    if reverse:
-        style_fragments.append(7)
-    style_start = "\x1b[" + ";".join(map(str, style_fragments)) + "m"
-    style_end = "\x1b[0m"
-    return style_start + s + style_end
+    bg: Optional[Color] = None
+    fg: Optional[Color] = None
+    bold: bool = False
+    underline: bool = False
+    reverse: bool = False
+
+    @property
+    def start(self):
+        style_fragments = []
+        if self.fg is not None:
+            # Foreground colors go from 30-39
+            style_fragments.append(self.fg + 30)
+        if self.bg is not None:
+            # Background colors go from 40-49
+            style_fragments.append(self.bg + 40)
+        if self.bold:
+            style_fragments.append(1)
+        if self.underline:
+            style_fragments.append(4)
+        if self.reverse:
+            style_fragments.append(7)
+        return "\x1b[" + ";".join(map(str, style_fragments)) + "m"
+
+    @property
+    def end(self):
+        return "\x1b[0m"
+
+    def apply(self, text):
+        """Wraps a string with ANSI color escape sequences.
+
+        Parameters
+        ----------
+        text : str
+
+        Returns
+        -------
+        A string with embedded color escape sequences.
+        """
+
+        return self.start + text + self.end
+
+
+STYLES = {
+    "filename": Style(fg=Color.GREEN, bold=True),
+    "searchterm": Style(fg=Color.BLACK, bg=Color.YELLOW),
+}

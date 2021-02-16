@@ -34,8 +34,8 @@ import re
 import stat
 import sys
 
-from .colors import COLOR_STYLE, colorize
-from .datablock import DataBlock, EMPTY_DATABLOCK
+from .colors import STYLES
+from .datablock import EMPTY_DATABLOCK, DataBlock
 from .options import Options
 from .utils import get_line_offsets, to_str
 
@@ -324,7 +324,7 @@ class GrepText:
             if self.options.show_filename and filename is not None and not self.options.show_emacs:
                 line = "%s:\n" % filename
                 if self.options.use_color:
-                    line = colorize(line, **COLOR_STYLE.get("filename", {}))
+                    line = STYLES["filename"].apply(line)
                 lines.append(line)
             if self.options.show_emacs:
                 template = "%(filename)s:%(lineno)s: %(line)s"
@@ -333,15 +333,15 @@ class GrepText:
             else:
                 template = "%(line)s"
             for i, kind, line, spans in context_lines:
-                if self.options.use_color and kind == MATCH and "searchterm" in COLOR_STYLE:
-                    style = COLOR_STYLE["searchterm"]
+                if self.options.use_color and kind == MATCH and "searchterm" in STYLES:
+                    style = STYLES["searchterm"]
                     orig_line = line[:]
                     total_offset = 0
                     for start, end in spans:
                         old_substring = orig_line[start:end]
                         start += total_offset
                         end += total_offset
-                        color_substring = colorize(old_substring, **style)
+                        color_substring = style.apply(old_substring)
                         line = line[:start] + color_substring + line[end:]
                         total_offset += len(color_substring) - len(old_substring)
 
