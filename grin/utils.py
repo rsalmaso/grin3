@@ -50,18 +50,18 @@ def to_str(s, encoding="utf8"):
         return s.decode("latin1")
 
 
-def is_binary_string(bytes):
+def is_binary_string(data):
     """Determine if a string is classified as binary rather than text.
 
     Parameters
     ----------
-    bytes : str
+    data : str
 
     Returns
     -------
     is_binary : bool
     """
-    nontext = bytes.translate(ALLBYTES, TEXTCHARS)
+    nontext = data.translate(ALLBYTES, TEXTCHARS)
     return bool(nontext)
 
 
