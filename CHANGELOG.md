@@ -6,7 +6,7 @@
 * drop vagrant support
 * require Python >= 3.10
 * switch to ruff (replaces black/isort/flake8)
-* add mypy config
+* add mypy config and tox env
 
 ## 2.6.1
 

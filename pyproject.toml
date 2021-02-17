@@ -131,13 +131,12 @@ follow_imports = "skip"
 # suppress errors about unsatisfied imports
 ignore_missing_imports = true
 
-# be strict
-strict = true
+strict = false
 strict_optional = true
 warn_no_return = true
 warn_unused_configs = false
-disallow_untyped_defs = true
-check_untyped_defs = true
+disallow_untyped_defs = false
+check_untyped_defs = false
 
 # No incremental mode
 no_incremental = true
