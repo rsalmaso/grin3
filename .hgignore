@@ -8,6 +8,7 @@ pip-wheel-metadata/
 ^\.venv/
 ^\.idea
 __pycache__
+.mypy_cache
 
 syntax: glob
 *~
