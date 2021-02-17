@@ -26,6 +26,7 @@
 # SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 import bisect
+from dataclasses import dataclass, field
 import gzip
 from io import UnsupportedOperation
 import itertools
@@ -33,6 +34,7 @@ import os
 import re
 import stat
 import sys
+from typing import Any
 
 from .colors import STYLES
 from .datablock import DataBlock
@@ -51,6 +53,58 @@ READ_BLOCKSIZE = 16 * 1024 * 1024
 
 # Initialize an empty datablock
 EMPTY_DATABLOCK = DataBlock()
+
+# Type aliases
+BlockContextType = list[tuple[int, int, str, list[tuple[int, int]] | None]]
+LineOffsetsType = list[int] | None
+LineCountType = int | None
+
+
+@dataclass
+class BuildMatchContext:
+    block: DataBlock
+    before: int
+    after: int
+    regex: Any
+    line_num_offset: int
+    block_context: BlockContextType = field(default_factory=list)
+    line_offsets: LineOffsetsType = None
+    line_count: LineCountType = None
+
+    def _call(self, match):
+        match_line_num = bisect.bisect(self.line_offsets, match.start() + self.block.start) - 1
+        before_count = min(self.before, match_line_num)
+        after_count = min(self.after, (len(self.line_offsets) - 1) - match_line_num - 1)
+        match_line = self.block.data[self.line_offsets[match_line_num] : self.line_offsets[match_line_num + 1]]
+        spans = [m.span() for m in self.regex.finditer(match_line)]
+
+        before_ctx = [
+            (
+                i + self.line_num_offset,
+                PRE,
+                self.block.data[self.line_offsets[i] : self.line_offsets[i + 1]],
+                None,
+            )
+            for i in range(match_line_num - before_count, match_line_num)
+        ]
+        after_ctx = [
+            (
+                i + self.line_num_offset,
+                POST,
+                self.block.data[self.line_offsets[i] : self.line_offsets[i + 1]],
+                None,
+            )
+            for i in range(match_line_num + 1, match_line_num + after_count + 1)
+        ]
+        match_ctx = [(match_line_num + self.line_num_offset, MATCH, match_line, spans)]
+        return before_ctx + match_ctx + after_ctx
+
+    def __call__(self, match):
+        # Computing line offsets is expensive, so we do it lazily.  We don't
+        # take the extra CPU hit unless there's a regex match in the file.
+        if self.line_offsets is None:
+            (self.line_offsets, self.line_count) = get_line_offsets(self.block)
+        self.block_context += self._call(match)
 
 
 class GrepText:
@@ -227,56 +281,26 @@ class GrepText:
 
         Returns
         -------
-        Tuple of the form
+        tuple of the form
             (line_count, list of (lineno, type (POST/PRE/MATCH), line, spans).
         'line_count' is either the number of lines in the block, or None if
         the line_count was not computed.  For each 4-tuple of type MATCH,
         **spans** is a list of (start,end) positions of substrings that matched
         the pattern.
         """
-        before = self.options.before_context
-        after = self.options.after_context
-        block_context = []
-        line_offsets = None
-        line_count = None
-
-        def build_match_context(match):
-            match_line_num = bisect.bisect(line_offsets, match.start() + block.start) - 1
-            before_count = min(before, match_line_num)
-            after_count = min(after, (len(line_offsets) - 1) - match_line_num - 1)
-            match_line = block.data[line_offsets[match_line_num] : line_offsets[match_line_num + 1]]
-            spans = [m.span() for m in self.regex.finditer(match_line)]
-
-            before_ctx = [
-                (
-                    i + line_num_offset,
-                    PRE,
-                    block.data[line_offsets[i] : line_offsets[i + 1]],
-                    None,
-                )
-                for i in range(match_line_num - before_count, match_line_num)
-            ]
-            after_ctx = [
-                (
-                    i + line_num_offset,
-                    POST,
-                    block.data[line_offsets[i] : line_offsets[i + 1]],
-                    None,
-                )
-                for i in range(match_line_num + 1, match_line_num + after_count + 1)
-            ]
-            match_ctx = [(match_line_num + line_num_offset, MATCH, match_line, spans)]
-            return before_ctx + match_ctx + after_ctx
+        build_match_context = BuildMatchContext(
+            block=block,
+            before=self.options.before_context,
+            after=self.options.after_context,
+            line_num_offset=line_num_offset,
+            regex=self.regex,
+        )
 
         # Using re.MULTILINE here, so ^ and $ will work as expected.
         for match in self.regex_m.finditer(block.data[block.start : block.end]):
-            # Computing line offsets is expensive, so we do it lazily.  We don't
-            # take the extra CPU hit unless there's a regex match in the file.
-            if line_offsets is None:
-                (line_offsets, line_count) = get_line_offsets(block)
-            block_context += build_match_context(match)
+            build_match_context(match)
 
-        return (line_count, block_context)
+        return (build_match_context.line_count, build_match_context.block_context)
 
     def uniquify_context(self, context):
         """Remove duplicate lines from the list of context lines."""
