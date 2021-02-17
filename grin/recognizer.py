@@ -67,6 +67,7 @@ class FileRecognizer:
 
     def __init__(
         self,
+        *,
         skip_hidden_dirs=False,
         skip_hidden_files=False,
         skip_dirs=None,
