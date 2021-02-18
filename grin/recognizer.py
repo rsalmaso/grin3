@@ -25,6 +25,7 @@
 # (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 # SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+from dataclasses import dataclass, field
 import fnmatch
 import gzip
 import os
@@ -38,6 +39,7 @@ __all__ = ["FileRecognizer", "get_recognizer"]
 GZIP_MAGIC = b"\037\213"
 
 
+@dataclass
 class FileRecognizer:
     """Configurable way to determine what kind of file something is.
 
@@ -65,40 +67,29 @@ class FileRecognizer:
         fnmatch pattern to match file names against
     """
 
-    def __init__(
-        self,
-        *,
-        skip_hidden_dirs=False,
-        skip_hidden_files=False,
-        skip_dirs=None,
-        skip_exts=None,
-        skip_symlink_dirs=True,
-        skip_symlink_files=True,
-        binary_bytes=4096,
-        include=None,
-    ):
-        self.skip_hidden_dirs = skip_hidden_dirs
-        self.skip_hidden_files = skip_hidden_files
-        self.skip_dirs = skip_dirs if skip_dirs is not None else set()
-        if skip_exts is None:
-            skip_exts = set()
+    skip_hidden_dirs: bool = False
+    skip_hidden_files: bool = False
+    skip_dirs: set[str] = field(default_factory=set)
+    skip_exts: set[str] = field(default_factory=set)
+    skip_symlink_dirs: bool = True
+    skip_symlink_files: bool = True
+    binary_bytes: int = 4096
+    include: str | None = None
+    skip_exts_simple: set[str] = field(init=False)
+    skip_exts_endswith: list[str] = field(init=False)
 
+    def __post_init__(self):
         # For speed, split extensions into the simple ones, that are
         # compatible with os.path.splitext and hence can all be
         # checked for in a single set-lookup, and the weirdos that
         # can't and therefore must be checked for one at a time.
         self.skip_exts_simple = set()
         self.skip_exts_endswith = list()
-        for ext in skip_exts:
+        for ext in self.skip_exts:
             if os.path.splitext("foo.bar" + ext)[1] == ext:
                 self.skip_exts_simple.add(ext)
             else:
                 self.skip_exts_endswith.append(ext)
-
-        self.skip_symlink_dirs = skip_symlink_dirs
-        self.skip_symlink_files = skip_symlink_files
-        self.binary_bytes = binary_bytes
-        self.include = include
 
     def is_binary(self, filename):
         """Determine if a given file is binary or not.
