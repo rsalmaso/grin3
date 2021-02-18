@@ -3,13 +3,15 @@
 Transform Python code by omitting strings, comments, and/or code.
 """
 
+import argparse
 from dataclasses import dataclass, field
-from io import BytesIO
+from io import StringIO
 import os
 import shlex
 import string
 import sys
 import tokenize
+from typing import IO
 
 import grin
 
@@ -27,13 +29,13 @@ class Transformer:
     # characters with spaces.
     space_table: str = field(init=False)
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         table = [" "] * 256
         for s in string.whitespace:
             table[ord(s)] = s
         self.space_table = "".join(table)
 
-    def keep_token(self, kind):
+    def keep_token(self, kind: int) -> bool:
         """
         Return True if we should keep the token in the output.
         """
@@ -46,19 +48,19 @@ class Transformer:
         else:
             return self.python_code
 
-    def replace_with_spaces(self, s):
+    def replace_with_spaces(self, s: str) -> str:
         """
         Replace all non-newline characters in a string with spaces.
         """
         return s.translate(self.space_table)
 
-    def __call__(self, filename, mode="rb"):
+    def __call__(self, filename: str, mode: str = "rt") -> IO[str]:
         """
         Open a file and convert it to a filelike object with transformed
         contents.
         """
-        g = BytesIO()
-        f = open(filename, mode)
+        g: StringIO = StringIO()
+        f: IO[str] = open(filename, mode)
         try:
             gen = tokenize.generate_tokens(f.readline)
             old_end = (1, 0)
@@ -80,7 +82,7 @@ class Transformer:
         return g
 
 
-def get_grinpython_arg_parser(parser=None):
+def get_grinpython_arg_parser(parser: argparse.ArgumentParser | None = None) -> argparse.ArgumentParser:
     """Create the command-line parser."""
     parser = grin.get_grin_arg_parser(parser)
     parser.set_defaults(include="*.py")
@@ -113,7 +115,7 @@ class GrinpythonOptions(grin.options.Options):
     strings: bool = False
 
 
-def get_grinpython_config(argv):
+def get_grinpython_config(argv: list[str] | None = None) -> GrinpythonOptions:
     if argv is None:
         # Look at the GRIN_ARGS environment variable for more arguments.
         env_args = shlex.split(os.getenv("GRIN_ARGS", ""))
@@ -132,7 +134,7 @@ def get_grinpython_config(argv):
     return options
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> None:
     options = get_grinpython_config(argv)
     xform = Transformer(python_code=options.python_code, comments=options.comments, strings=options.strings)
 
@@ -141,7 +143,7 @@ def main(argv=None):
     for filename, kind in grin.get_filenames(options):
         if kind == "text":
             # Ignore gzipped files.
-            report = g.grep_a_file(filename, opener=xform)
+            report = g.grep_a_file(filename, opener=xform)  # type: ignore
             sys.stdout.write(report)
 
 

@@ -32,6 +32,20 @@ from .options import Options  # noqa: F401
 from .recognizer import FileRecognizer, get_recognizer, GZIP_MAGIC  # noqa: F401
 from .utils import get_line_offsets, get_regex, is_binary_string  # noqa: F401
 
+__all__ = [
+    "FileRecognizer",
+    "GZIP_MAGIC",
+    "GrepText",
+    "Options",
+    "get_filenames",
+    "get_grin_arg_parser",
+    "get_grind_arg_parser",
+    "get_line_offsets",
+    "get_recognizer",
+    "get_regex",
+    "is_binary_string",
+]
+
 __version__ = "2.6.1"
 __author__ = "Robert Kern"
 __author_email__ = "robert.kern@enthought.com"

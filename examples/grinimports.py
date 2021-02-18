@@ -3,88 +3,83 @@
 Transform Python files into normalized import statements for grepping.
 """
 
+import argparse
+import ast
 from io import StringIO
-import os
-import shlex
 import sys
-
-import compiler
-from compiler.visitor import ASTVisitor, walk
 
 import grin
 
 __version__ = "1.2"
 
 
-def normalize_From(node):
+def normalize_from(node: ast.ImportFrom) -> list[str]:
     """
     Return a list of strings of Python 'from' statements, one import on each line.
     """
     statements = []
-    children = node.getChildren()
-    module = "." * node.level + node.modname
-    for name, asname in children[1]:
-        line = "from %s import %s" % (module, name)
-        if asname is not None:
-            line += " as %s" % asname
+    module = "." * node.level + (node.module or "")
+    for alias in node.names:
+        line = "from %s import %s" % (module, alias.name)
+        if alias.asname is not None:
+            line += " as %s" % alias.asname
         line += "\n"
         statements.append(line)
     return statements
 
 
-def normalize_Import(node):
+def normalize_import(node: ast.Import) -> list[str]:
     """
     Return a list of strings of Python 'import' statements, one import on each line.
     """
     statements = []
-    children = node.getChildren()
-    for name, asname in children[0]:
-        line = "import %s" % (name)
-        if asname is not None:
-            line += " as %s" % asname
+    for alias in node.names:
+        line = "import %s" % alias.name
+        if alias.asname is not None:
+            line += " as %s" % alias.asname
         line += "\n"
         statements.append(line)
     return statements
 
 
-class ImportPuller(ASTVisitor):
+class ImportPuller(ast.NodeVisitor):
     """
     Extract import statements from an AST.
     """
 
-    def __init__(self):
-        ASTVisitor.__init__(self)
-        self.statements = []
+    def __init__(self) -> None:
+        self.statements: list[str] = []
 
-    def visitFrom(self, node):
-        self.statements.extend(normalize_From(node))
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+        self.statements.extend(normalize_from(node))
 
-    def visitImport(self, node):
-        self.statements.extend(normalize_Import(node))
+    def visit_Import(self, node: ast.Import) -> None:
+        self.statements.extend(normalize_import(node))
 
-    def as_string(self):
+    def as_string(self) -> str:
         """
         Concatenate all of the 'import' and 'from' statements.
         """
         return "".join(self.statements)
 
 
-def normalize_file(filename, *args):
+def normalize_file(filename: str, *args: object) -> StringIO:
     """
     Import-normalize a file.
 
     If the file is not parseable, an empty filelike object will be returned.
     """
     try:
-        ast = compiler.parseFile(filename)
+        with open(filename, "rb") as f:
+            tree = ast.parse(f.read(), filename=filename)
     except Exception:
         return StringIO("")
     ip = ImportPuller()
-    walk(ast, ip)
+    ip.visit(tree)
     return StringIO(ip.as_string())
 
 
-def get_grinimports_arg_parser(parser=None):
+def get_grinimports_arg_parser(parser: argparse.ArgumentParser | None = None) -> argparse.ArgumentParser:
     """
     Create the command-line parser.
     """
@@ -135,25 +130,16 @@ the import statements are not normalized.
     return parser
 
 
-def grinimports_main(argv=None):
-    if argv is None:
-        # Look at the GRIN_ARGS environment variable for more arguments.
-        env_args = shlex.split(os.getenv("GRIN_ARGS", ""))
-        argv = [sys.argv[0]] + env_args + sys.argv[1:]
-    parser = get_grinimports_arg_parser()
-    args = parser.parse_args(argv[1:])
-    if args.context is not None:
-        args.before_context = args.context
-        args.after_context = args.context
-    _isatty = not args.no_color and sys.stdout.isatty() and (os.environ.get("TERM") != "dumb")
-    args.use_color = args.force_color or _isatty
+def grinimports_main(argv: list[str] | None = None) -> None:
+    options = grin.grin.get_grin_config(argv)
+    options.include = "*.py"
 
-    regex = grin.get_regex(args)
-    g = grin.GrepText(regex, args)
-    for filename, kind in grin.get_filenames(args):
+    regex = grin.get_regex(options)
+    g = grin.GrepText(regex, options)
+    for filename, kind in grin.get_filenames(options):
         if kind == "text":
             # Ignore gzipped files.
-            report = g.grep_a_file(filename, opener=normalize_file)
+            report = g.grep_a_file(filename, opener=normalize_file)  # type: ignore[arg-type]
             sys.stdout.write(report)
 
 

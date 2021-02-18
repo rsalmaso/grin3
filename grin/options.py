@@ -42,8 +42,8 @@ class Options:
     skip_hidden_dirs: bool = False
     skip_hidden_files: bool = False
     skip_backup_files: bool = True
-    skip_dirs: set[str] = field(default_factory=set)
-    skip_exts: set[str] = field(default_factory=set)
+    skip_dirs: set[str] | str = field(default_factory=set)
+    skip_exts: set[str] | str = field(default_factory=set)
     skip_symlink_dirs: bool = True
     skip_symlink_files: bool = True
     binary_bytes: int = 4096

@@ -7,6 +7,8 @@
 * require Python >= 3.10
 * switch to ruff (replaces black/isort/flake8)
 * add mypy config and tox env
+* add type hints (mypy strict)
+* port grinimports example from compiler (py2) to ast (py3)
 
 ## 2.6.1
 

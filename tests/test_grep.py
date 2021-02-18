@@ -25,7 +25,6 @@
 # (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 # SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-from argparse import Namespace
 import gzip
 from io import BytesIO
 import re
@@ -34,14 +33,20 @@ from unittest import TestCase
 import grin
 
 
-def make_regex(regex, *, re_flags=None, fixed_string=False, word_regexp=False):
-    args = Namespace(
+def make_regex(
+    regex: str,
+    *,
+    re_flags: list[re.RegexFlag] | None = None,
+    fixed_string: bool = False,
+    word_regexp: bool = False,
+) -> re.Pattern[str]:
+    options = grin.Options(
         regex=regex,
         re_flags=re_flags if re_flags is not None else [],
         fixed_string=fixed_string,
         word_regexp=word_regexp,
     )
-    return grin.utils.get_regex(args)
+    return grin.utils.get_regex(options)
 
 
 all_foo = b"""foo
@@ -186,7 +191,7 @@ gzip_text_compressed_trailing_garbage = gzip_text_compressed + b"\narborist\ncom
 
 
 class GrepTestCase(TestCase):
-    def test_non_ascii(self):
+    def test_non_ascii(self) -> None:
         non_ascii = grin.GrepText(re.compile("é"))
         self.assertEqual(
             non_ascii.do_grep(BytesIO(utf_8_foo), encoding="utf8"),
@@ -205,7 +210,7 @@ class GrepTestCase(TestCase):
             [(0, 0, "Rémy\n", [(1, 2)])],
         )
 
-    def test_basic_defaults(self):
+    def test_basic_defaults(self) -> None:
         # Test the basic defaults, no context.
         gt_default = grin.GrepText(re.compile("foo"))
         self.assertEqual(
@@ -233,7 +238,7 @@ class GrepTestCase(TestCase):
             [(2, 0, "barfoobar\n", [(3, 6)])],
         )
 
-    def test_symmetric_one_line_context(self):
+    def test_symmetric_one_line_context(self) -> None:
         # Symmetric 1-line context.
 
         gt_context_1 = grin.GrepText(re.compile("foo"), options=grin.Options(before_context=1, after_context=1))
@@ -288,7 +293,7 @@ class GrepTestCase(TestCase):
             [(1, -1, "bar\n", None), (2, 0, "barfoobar\n", [(3, 6)]), (3, 1, "bar\n", None)],
         )
 
-    def test_symmetric_two_line_context(self):
+    def test_symmetric_two_line_context(self) -> None:
         # Symmetric 2-line context.
 
         gt_context_2 = grin.GrepText(re.compile("foo"), options=grin.Options(before_context=2, after_context=2))
@@ -352,7 +357,7 @@ class GrepTestCase(TestCase):
             ],
         )
 
-    def test_one_line_before_no_lines_after(self):
+    def test_one_line_before_no_lines_after(self) -> None:
         # 1 line of before-context, no lines after.
 
         gt_before_context_1 = grin.GrepText(re.compile("foo"), options=grin.Options(before_context=1, after_context=0))
@@ -393,7 +398,7 @@ class GrepTestCase(TestCase):
             [(1, -1, "bar\n", None), (2, 0, "barfoobar\n", [(3, 6)])],
         )
 
-    def test_one_line_after_context_no_lines_before(self):
+    def test_one_line_after_context_no_lines_before(self) -> None:
         # 1 line of after-context, no lines before.
 
         gt_after_context_1 = grin.GrepText(re.compile("foo"), options=grin.Options(before_context=0, after_context=1))
@@ -434,7 +439,7 @@ class GrepTestCase(TestCase):
             [(2, 0, "barfoobar\n", [(3, 6)]), (3, 1, "bar\n", None)],
         )
 
-    def test_fixed_string_option(self):
+    def test_fixed_string_option(self) -> None:
         # -F/--fixed-string works with unescaped regex metachars
 
         regex_with_metachars = grin.GrepText(make_regex("foo(", fixed_string=True))
@@ -443,7 +448,7 @@ class GrepTestCase(TestCase):
             [(2, 0, "def foo(...):\n", [(4, 8)])],
         )
 
-    def test_ascii(self):
+    def test_ascii(self) -> None:
         # -a/--ascii
 
         # No match when in ascii mode
@@ -461,7 +466,7 @@ class GrepTestCase(TestCase):
             [(1, 0, "an Arabic-Indic digit ٢ on the\n", [(22, 23)])],
         )
 
-    def test_word_match_option(self):
+    def test_word_match_option(self) -> None:
         # -w/--word-regexp
 
         # Not a word-match
@@ -478,7 +483,7 @@ class GrepTestCase(TestCase):
             [(1, 0, "This is a test.\n", [(10, 14)])],
         )
 
-    def test_gzip(self):
+    def test_gzip(self) -> None:
         # Test finding matches in a gzip file actually works.
 
         # To be identified as a gzip file, it has to be passed in as an actual
@@ -495,7 +500,7 @@ class GrepTestCase(TestCase):
             ],
         )
 
-    def test_broken_gzip(self):
+    def test_broken_gzip(self) -> None:
         # Make sure do_grep() raises the correct exceptions when passed a broken gzip
         # file, so that it is caught in grin.main() and retried as a plaintext file.
 
@@ -517,7 +522,7 @@ class GrepTestCase(TestCase):
             gzip_file,
         )
 
-    def test_broken_gzip_plaintext(self):
+    def test_broken_gzip_plaintext(self) -> None:
         # Make sure do_grep() can find a plaintext match in a broken gzip file.
 
         gt = grin.GrepText(re.compile("ar"))

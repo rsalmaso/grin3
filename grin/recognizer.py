@@ -30,7 +30,10 @@ import fnmatch
 import gzip
 import os
 import stat
+from typing import Generator, IO
 
+from .options import Options
+from .types import DirEntry
 from .utils import is_binary_string
 
 __all__ = ["FileRecognizer", "get_recognizer"]
@@ -63,7 +66,7 @@ class FileRecognizer:
     binary_bytes : int
         The number of bytes to check at the beginning and end of a file for
         binary characters.
-    include : Optional[str]
+    include : str | None
         fnmatch pattern to match file names against
     """
 
@@ -78,7 +81,7 @@ class FileRecognizer:
     skip_exts_simple: set[str] = field(init=False)
     skip_exts_endswith: list[str] = field(init=False)
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         # For speed, split extensions into the simple ones, that are
         # compatible with os.path.splitext and hence can all be
         # checked for in a single set-lookup, and the weirdos that
@@ -91,7 +94,7 @@ class FileRecognizer:
             else:
                 self.skip_exts_endswith.append(ext)
 
-    def is_binary(self, filename):
+    def is_binary(self, filename: str) -> bool:
         """Determine if a given file is binary or not.
 
         Parameters
@@ -105,7 +108,7 @@ class FileRecognizer:
         with open(filename, "rb") as fp:
             return self._is_binary_file(fp)
 
-    def _is_binary_file(self, f):
+    def _is_binary_file(self, f: gzip.GzipFile | IO[bytes]) -> bool:
         """Determine if a given filelike object has binary data or not.
 
         Parameters
@@ -124,7 +127,7 @@ class FileRecognizer:
             return True
         return is_binary_string(data)
 
-    def is_gzipped_text(self, filename):
+    def is_gzipped_text(self, filename: str) -> bool:
         """Determine if a given file is a gzip-compressed text file or not.
 
         If the uncompressed file is binary and not text, then this will return
@@ -139,20 +142,20 @@ class FileRecognizer:
         is_gzipped_text : bool
         """
         is_gzipped_text = False
-        with open(filename, "rb") as fp:
-            marker = fp.read(2)
+        with open(filename, "rb") as binary_file:
+            marker = binary_file.read(2)
 
         if marker == GZIP_MAGIC:
-            with gzip.open(filename) as fp:
+            with gzip.open(filename) as gzip_file:
                 try:
-                    is_gzipped_text = not self._is_binary_file(fp)
+                    is_gzipped_text = not self._is_binary_file(gzip_file)
                 except IOError:
                     # We saw the GZIP_MAGIC marker, but it is not actually a gzip
                     # file.
                     is_gzipped_text = False
         return is_gzipped_text
 
-    def recognize(self, filename, direntry):
+    def recognize(self, filename: str, direntry: DirEntry = None) -> str:
         """Determine what kind of thing a filename represents.
 
         It will also determine what a directory walker should do with the
@@ -210,7 +213,7 @@ class FileRecognizer:
         except OSError:
             return "unreadable"
 
-    def recognize_directory(self, filename, direntry):
+    def recognize_directory(self, filename: str, direntry: DirEntry = None) -> str:
         """Determine what to do with a directory."""
         basename = os.path.split(filename)[-1]
         if self.skip_hidden_dirs and basename.startswith(".") and basename not in (".", ".."):
@@ -226,7 +229,7 @@ class FileRecognizer:
             return "skip"
         return "directory"
 
-    def recognize_file(self, filename, direntry):
+    def recognize_file(self, filename: str, direntry: DirEntry = None) -> str:
         """Determine what to do with a file."""
         basename = os.path.split(filename)[-1]
         if self.skip_hidden_files and basename.startswith("."):
@@ -261,7 +264,7 @@ class FileRecognizer:
         except (OSError, IOError):
             return "unreadable"
 
-    def walk(self, startpath, direntry=None):
+    def walk(self, startpath: str, direntry: DirEntry = None) -> Generator[tuple[str, str], None, None]:
         """Walk the tree from a given start path yielding all of the files (not
         directories) and their kinds underneath it depth first.
 
@@ -293,7 +296,7 @@ class FileRecognizer:
                     yield fn, k
 
 
-def get_recognizer(options):
+def get_recognizer(options: Options) -> FileRecognizer:
     """Get the file recognizer object from the configured options."""
 
     # always convert to set

@@ -33,10 +33,12 @@ import os
 import re
 import shlex
 import sys
+from typing import cast, Iterator
 
 from .main import GrepText
 from .options import Options
 from .recognizer import get_recognizer
+from .types import Opener
 from .utils import deprecate_option, get_regex
 
 __all__ = ["get_filenames", "get_grin_arg_parser"]
@@ -47,7 +49,7 @@ class GrinOptions(Options):
     pass
 
 
-def get_filenames(options):
+def get_filenames(options: Options) -> Iterator[tuple[str, str]]:
     """Generate the filenames to grep.
 
     Parameters
@@ -98,11 +100,11 @@ def get_filenames(options):
     # Also skip certain special null files which may be added by programs like
     # Emacs.
     if sys.platform == "win32":
-        upper_bad = set(["NUL:", "NUL"])
-        raw_bad = set([""])
+        upper_bad: set[str] = set(["NUL:", "NUL"])
+        raw_bad: set[str] = set([""])
     else:
-        upper_bad = set()
-        raw_bad = set(["", "/dev/null"])
+        upper_bad: set[str] = set()
+        raw_bad: set[str] = set(["", "/dev/null"])
     files = [fn for fn in files if fn not in raw_bad and fn.upper() not in upper_bad]
     if len(files) == 0:
         # Add the current directory at least.
@@ -127,7 +129,7 @@ def get_filenames(options):
         # XXX: handle binary?
 
 
-def get_grin_arg_parser(parser=None):
+def get_grin_arg_parser(parser: argparse.ArgumentParser | None = None) -> argparse.ArgumentParser:
     """Create the command-line parser."""
     from . import __version__
 
@@ -396,7 +398,7 @@ def get_grin_arg_parser(parser=None):
     return parser
 
 
-def get_grin_config(argv=None):
+def get_grin_config(argv: list[str] | None = None) -> GrinOptions:
     if argv is None:
         # Look at the GRIN_ARGS environment variable for more arguments.
         env_args = shlex.split(os.getenv("GRIN_ARGS", ""))
@@ -437,13 +439,13 @@ def get_grin_config(argv=None):
     )
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> None:
     try:
         options = get_grin_config(argv)
         regex = get_regex(options)
         g = GrepText(regex, options)
 
-        openers = dict(text=open, gzip=gzip.open)
+        openers: dict[str, Opener] = {"text": cast(Opener, open), "gzip": cast(Opener, gzip.open)}
         for filename, kind in get_filenames(options):
             if kind in ["text", "gzip"]:
                 try:

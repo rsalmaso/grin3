@@ -29,6 +29,9 @@ import argparse
 import re
 import sys
 
+from .datablock import DataBlock
+from .options import Options
+
 __all__ = ["get_line_offsets", "get_regex", "is_binary_string", "to_str"]
 
 
@@ -37,11 +40,11 @@ TEXTCHARS = bytes([7, 8, 9, 10, 12, 13, 27] + list(range(0x20, 0x100)))
 ALLBYTES = bytes(range(256))
 
 
-def deprecate_option(msg):
+def deprecate_option(msg: str) -> str:
     return msg if "--help-verbose" in sys.argv else argparse.SUPPRESS
 
 
-def to_str(s, encoding="utf8"):
+def to_str(s: str | bytes, encoding: str = "utf8") -> str:
     if isinstance(s, str):
         return s
     try:
@@ -50,12 +53,12 @@ def to_str(s, encoding="utf8"):
         return s.decode("latin1")
 
 
-def is_binary_string(data):
+def is_binary_string(data: bytes) -> bool:
     """Determine if a string is classified as binary rather than text.
 
     Parameters
     ----------
-    data : str
+    data : bytes
 
     Returns
     -------
@@ -65,7 +68,7 @@ def is_binary_string(data):
     return bool(nontext)
 
 
-def get_line_offsets(block):
+def get_line_offsets(block: DataBlock) -> tuple[list[int], int]:
     """Compute the list of offsets in DataBlock 'block' which correspond to
     the beginnings of new lines.
 
@@ -92,7 +95,7 @@ def get_line_offsets(block):
                 line_count += 1
 
 
-def get_regex(options):
+def get_regex(options: Options) -> re.Pattern[str]:
     """Get the compiled regex object to search with."""
     # Combine all of the flags.
     flags = 0

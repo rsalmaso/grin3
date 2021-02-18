@@ -34,8 +34,9 @@ import os
 import re
 import stat
 import sys
-from typing import Any
+from typing import cast
 
+from . import types
 from .colors import STYLES
 from .datablock import DataBlock
 from .options import Options
@@ -65,41 +66,43 @@ class BuildMatchContext:
     block: DataBlock
     before: int
     after: int
-    regex: Any
+    regex: re.Pattern[str]
     line_num_offset: int
     block_context: BlockContextType = field(default_factory=list)
     line_offsets: LineOffsetsType = None
     line_count: LineCountType = None
 
-    def _call(self, match):
-        match_line_num = bisect.bisect(self.line_offsets, match.start() + self.block.start) - 1
-        before_count = min(self.before, match_line_num)
-        after_count = min(self.after, (len(self.line_offsets) - 1) - match_line_num - 1)
-        match_line = self.block.data[self.line_offsets[match_line_num] : self.line_offsets[match_line_num + 1]]
+    def _call(self, match: re.Match[str]) -> BlockContextType:
+        match_line_num: int = bisect.bisect(cast(list[int], self.line_offsets), match.start() + self.block.start) - 1
+        before_count: int = min(self.before, match_line_num)
+        after_count: int = min(self.after, (len(cast(list[int], self.line_offsets)) - 1) - match_line_num - 1)
+        match_line: str = self.block.data[
+            cast(list[int], self.line_offsets)[match_line_num] : cast(list[int], self.line_offsets)[match_line_num + 1]
+        ]
         spans = [m.span() for m in self.regex.finditer(match_line)]
 
-        before_ctx = [
+        before_ctx: BlockContextType = [
             (
                 i + self.line_num_offset,
                 PRE,
-                self.block.data[self.line_offsets[i] : self.line_offsets[i + 1]],
+                self.block.data[cast(list[int], self.line_offsets)[i] : cast(list[int], self.line_offsets)[i + 1]],
                 None,
             )
             for i in range(match_line_num - before_count, match_line_num)
         ]
-        after_ctx = [
+        after_ctx: BlockContextType = [
             (
                 i + self.line_num_offset,
                 POST,
-                self.block.data[self.line_offsets[i] : self.line_offsets[i + 1]],
+                self.block.data[cast(list[int], self.line_offsets)[i] : cast(list[int], self.line_offsets)[i + 1]],
                 None,
             )
             for i in range(match_line_num + 1, match_line_num + after_count + 1)
         ]
-        match_ctx = [(match_line_num + self.line_num_offset, MATCH, match_line, spans)]
+        match_ctx: BlockContextType = [(match_line_num + self.line_num_offset, MATCH, match_line, spans)]
         return before_ctx + match_ctx + after_ctx
 
-    def __call__(self, match):
+    def __call__(self, match: re.Match[str]) -> None:
         # Computing line offsets is expensive, so we do it lazily.  We don't
         # take the extra CPU hit unless there's a regex match in the file.
         if self.line_offsets is None:
@@ -116,7 +119,7 @@ class GrepText:
     options : Options or similar
     """
 
-    def __init__(self, regex, options=None):
+    def __init__(self, regex: re.Pattern[str], options: Options | None = None) -> None:
         # The compiled regex.
         self.regex = regex
         # An equivalent regex with multiline enabled.
@@ -124,7 +127,13 @@ class GrepText:
         # The options object from parsing the configuration and command line.
         self.options = Options() if options is None else options
 
-    def read_block_with_context(self, prev, fp, fp_size, encoding):
+    def read_block_with_context(
+        self,
+        prev: DataBlock | None,
+        fp: types.ReadableFile,
+        fp_size: int | None,
+        encoding: str,
+    ) -> DataBlock:
         """Read a block of data from the file, along with some surrounding
         context.
 
@@ -216,7 +225,7 @@ class GrepText:
         )
         return result
 
-    def do_grep(self, fp, encoding="utf8"):
+    def do_grep(self, fp: types.ReadableFile, encoding: str = "utf8") -> BlockContextType:
         """Do a full grep.
 
         Parameters
@@ -268,7 +277,7 @@ class GrepText:
         unique_context = self.uniquify_context(context)
         return unique_context
 
-    def do_grep_block(self, block, line_num_offset):
+    def do_grep_block(self, block: DataBlock, line_num_offset: int) -> tuple[int | None, BlockContextType]:
         """Grep a single block of file content.
 
         Parameters
@@ -302,7 +311,7 @@ class GrepText:
 
         return (build_match_context.line_count, build_match_context.block_context)
 
-    def uniquify_context(self, context):
+    def uniquify_context(self, context: BlockContextType) -> BlockContextType:
         """Remove duplicate lines from the list of context lines."""
         context.sort()
         unique_context = []
@@ -319,7 +328,7 @@ class GrepText:
 
         return unique_context
 
-    def report(self, context_lines, filename=None):
+    def report(self, context_lines: BlockContextType, filename: str | None = None) -> str:
         """Return a string showing the results.
 
         Parameters
@@ -356,7 +365,7 @@ class GrepText:
             else:
                 template = "%(line)s"
             for i, kind, line, spans in context_lines:
-                if self.options.use_color and kind == MATCH and "searchterm" in STYLES:
+                if self.options.use_color and kind == MATCH and spans is not None and "searchterm" in STYLES:
                     style = STYLES["searchterm"]
                     orig_line = line[:]
                     total_offset = 0
@@ -382,7 +391,7 @@ class GrepText:
         text = "".join(lines)
         return text
 
-    def grep_a_file(self, filename, opener=open, encoding="utf8"):
+    def grep_a_file(self, filename: str, opener: types.Opener = open, encoding: str = "utf8") -> str:
         """Grep a single file that actually exists on the file system.
 
         Parameters
@@ -400,16 +409,10 @@ class GrepText:
             The grep results as text.
         """
         # Special-case stdin as "-".
-        if filename == "-":
-            f = sys.stdin
-            filename = "<STDIN>"
-        else:
-            # Always open in binary mode
-            f = opener(filename, "rb")
+        f, filename = (sys.stdin, "<STDIN>") if filename == "-" else (opener(filename, "rb"), filename)
         try:
             unique_context = self.do_grep(f, encoding)
         finally:
             if filename != "-":
                 f.close()
-        report = self.report(unique_context, filename)
-        return report
+        return self.report(unique_context, filename)

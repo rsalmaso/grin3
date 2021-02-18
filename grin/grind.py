@@ -45,7 +45,7 @@ class GrindOptions(Options):
     glob: str = "*"
 
 
-def get_grind_arg_parser(parser=None):
+def get_grind_arg_parser(parser: argparse.ArgumentParser | None = None) -> argparse.ArgumentParser:
     """Create the command-line parser for the find-like companion program."""
     from . import __version__
 
@@ -167,14 +167,14 @@ def get_grind_arg_parser(parser=None):
     return parser
 
 
-def print_null(filename):
+def print_null(filename: str) -> None:
     # Note that the final filename will have a trailing NUL, just like
     # "find -print0" does.
     sys.stdout.write(filename)
     sys.stdout.write("\0")
 
 
-def get_grind_config(argv=None):
+def get_grind_config(argv: list[str] | None = None) -> GrindOptions:
     if argv is None:
         # Look at the GRIND_ARGS environment variable for more arguments.
         env_args = shlex.split(os.getenv("GRIND_ARGS", ""))
@@ -197,7 +197,7 @@ def get_grind_config(argv=None):
     return options
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> None:
     try:
         options = get_grind_config(argv)
         # Define the output function.

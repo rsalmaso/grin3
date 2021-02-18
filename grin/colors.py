@@ -31,7 +31,6 @@ __all__ = ["Color", "Style", "STYLES"]
 
 from dataclasses import dataclass
 from enum import IntEnum
-from typing import Optional
 
 
 class Color(IntEnum):
@@ -68,14 +67,14 @@ class Style:
         Whether or not to show the text in reverse video.
     """
 
-    bg: Optional[Color] = None
-    fg: Optional[Color] = None
+    bg: Color | None = None
+    fg: Color | None = None
     bold: bool = False
     underline: bool = False
     reverse: bool = False
 
     @property
-    def start(self):
+    def start(self) -> str:
         style_fragments = []
         if self.fg is not None:
             # Foreground colors go from 30-39
@@ -92,10 +91,10 @@ class Style:
         return "\x1b[" + ";".join(map(str, style_fragments)) + "m"
 
     @property
-    def end(self):
+    def end(self) -> str:
         return "\x1b[0m"
 
-    def apply(self, text):
+    def apply(self, text: str) -> str:
         """Wraps a string with ANSI color escape sequences.
 
         Parameters
