@@ -9,6 +9,7 @@ description = "A grep program configured the way I like it. (python3 port)"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { file = "LICENSE.md" }
+dependencies = ["pathspec"]
 authors = [{ name = "Robert Kern", email = "robert.kern@enthought.com" }]
 maintainers = [{ name = "Raffaele Salmaso", email = "raffaele@salmaso.org" }]
 classifiers = [

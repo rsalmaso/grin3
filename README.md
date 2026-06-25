@@ -206,6 +206,37 @@ $ grin some_regex `find . -newer some_file.txt`
 $ find . -newer some_file.txt | grin -f - some_regex
 ```
 
+## Ignore files
+
+By default grin (and grind) honor ignore files found while walking a directory:
+
+* `.gitignore` and `.ignore` (gitwildmatch syntax; `.ignore` takes precedence).
+  The `.gitignore` syntax also covers Jujutsu and Sapling, which read the same
+  files.
+* `.hgignore` (Mercurial; `syntax: glob`/`syntax: regexp` sections).
+
+It also honors each VCS's per-repository and user-global excludes, the same way
+`git`/`hg` combine them (in-tree files win over per-repo excludes, which win
+over global):
+
+* git — `<repo>/.git/info/exclude` and `core.excludesFile` from your git config
+  (default `$XDG_CONFIG_HOME/git/ignore`).
+* hg — the `[ui] ignore`/`ignore.*` files named in `<repo>/.hg/hgrc` and in your
+  global `hgrc`.
+
+Disable all of this and search everything the other rules allow with
+`--no-ignore`:
+
+```bash
+$ grin --no-ignore some_regex
+```
+
+Ignore files are read only at and below the directories being searched: grin
+does not walk *up* to a repository root above the search root, so a repo's
+per-repo excludes apply only when its root is at or below where the search
+starts. Paths given explicitly on the command line are always searched, never
+ignored.
+
 ## Using grind
 
 To find files matching the glob "foo\*.py" in this directory or any subdirectory

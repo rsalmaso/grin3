@@ -153,6 +153,13 @@ def get_grind_arg_parser(parser: argparse.ArgumentParser | None = None) -> argpa
     )
     parser.add_argument("--dirs", nargs="+", default=["."], help="the directories to start from")
     parser.add_argument("--sys-path", action="store_true", help="search the directories on sys.path")
+    parser.add_argument(
+        "--no-ignore",
+        action="store_false",
+        dest="respect_ignore_files",
+        default=True,
+        help="do not honor .gitignore/.ignore/.hgignore files",
+    )
 
     parser.add_argument(
         "glob",
@@ -186,6 +193,7 @@ def get_grind_config(argv: list[str] | None = None) -> GrindOptions:
         glob=args.glob,
         null_separated=args.null_separated,
         sys_path=args.sys_path,
+        respect_ignore_files=args.respect_ignore_files,
         skip_hidden_dirs=args.skip_hidden_dirs,
         skip_hidden_files=args.skip_hidden_files,
         skip_backup_files=args.skip_backup_files,

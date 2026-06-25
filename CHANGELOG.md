@@ -10,6 +10,8 @@
 * add type hints (mypy strict)
 * port grinimports example from compiler (py2) to ast (py3)
 * skip .git and more VCS dirs by default (.git, .jj, .sl, .pijul, _darcs, SCCS)
+* honor .gitignore/.ignore/.hgignore by default (--no-ignore to disable)
+  also honor per-repo and user-global VCS excludes: git .git/info/exclude and core.excludesFile, hg .hg/hgrc and global hgrc [ui] ignore
 
 ## 2.6.1
 

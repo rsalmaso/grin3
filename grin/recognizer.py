@@ -32,6 +32,7 @@ import os
 import stat
 from typing import Generator, IO
 
+from .ignore import IgnoreStack
 from .options import Options
 from .types import DirEntry
 from .utils import is_binary_string
@@ -78,6 +79,7 @@ class FileRecognizer:
     skip_symlink_files: bool = True
     binary_bytes: int = 4096
     include: str | None = None
+    respect_ignore: bool = False
     skip_exts_simple: set[str] = field(init=False)
     skip_exts_endswith: list[str] = field(init=False)
 
@@ -275,25 +277,54 @@ class FileRecognizer:
         ----------
         startpath : str
 
+        When ``respect_ignore`` is set, .gitignore/.ignore/.hgignore files
+        encountered at and below ``startpath`` are honored, along with each
+        repo's per-repo excludes (git ``.git/info/exclude``, hg ``.hg/hgrc``)
+        and the user-global git/hg excludes (the start path itself is never
+        ignored). See :mod:`grin.ignore`.
+
         Yields
         ------
         filename : str
         kind : str
         """
+        ignore = IgnoreStack.for_root(startpath) if self.respect_ignore else None
+        yield from self._walk(startpath, direntry, ignore, startpath)
+
+    def _walk(
+        self,
+        startpath: str,
+        direntry: DirEntry,
+        ignore: IgnoreStack | None,
+        root: str,
+    ) -> Generator[tuple[str, str], None, None]:
         kind = self.recognize(startpath, direntry)
         if kind in ("binary", "text", "gzip"):
             yield startpath, kind
             # Not a directory, so there is no need to recurse.
             return
-        elif kind == "directory":
-            try:
-                entries = os.scandir(startpath)
-            except OSError:
-                return
-            for entry in sorted(entries, key=lambda e: e.name):
-                path = os.path.join(startpath, entry.name)
-                for fn, k in self.walk(path, entry):
-                    yield fn, k
+        if kind != "directory":
+            return
+        try:
+            entries = sorted(os.scandir(startpath), key=lambda e: e.name)
+        except OSError:
+            return
+        if ignore is not None:
+            # Pass the entry names so push() reads only the ignore/config files
+            # that actually exist here (and detects .git/.hg repo roots) without
+            # a blind open() per directory.
+            ignore = ignore.push(startpath, relbase, frozenset(entry.name for entry in entries))
+        for entry in entries:
+            path = os.path.join(startpath, entry.name)
+            if ignore is not None:
+                rel = os.path.relpath(path, root).replace(os.sep, "/")
+                try:
+                    is_dir = entry.is_dir()
+                except OSError:
+                    is_dir = False
+                if ignore.match(rel, is_dir):
+                    continue
+            yield from self._walk(path, entry, ignore, rel)
 
 
 def get_recognizer(options: Options) -> FileRecognizer:
@@ -324,4 +355,5 @@ def get_recognizer(options: Options) -> FileRecognizer:
         skip_symlink_files=options.skip_symlink_files,
         skip_symlink_dirs=options.skip_symlink_dirs,
         include=options.include,
+        respect_ignore=options.respect_ignore_files,
     )

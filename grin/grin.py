@@ -384,6 +384,13 @@ def get_grin_arg_parser(parser: argparse.ArgumentParser | None = None) -> argpar
         help="filenames specified in --files-from-file are separated by NULs",
     )
     parser.add_argument("--sys-path", action="store_true", help="search the directories on sys.path")
+    parser.add_argument(
+        "--no-ignore",
+        action="store_false",
+        dest="respect_ignore_files",
+        default=True,
+        help="do not honor .gitignore/.ignore/.hgignore files",
+    )
 
     parser.add_argument(
         "-x",
@@ -436,6 +443,7 @@ def get_grin_config(argv: list[str] | None = None) -> GrinOptions:
         null_separated=args.null_separated,
         include=args.include,
         sys_path=args.sys_path,
+        respect_ignore_files=args.respect_ignore_files,
     )
 
 
