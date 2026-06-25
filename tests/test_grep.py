@@ -27,7 +27,9 @@
 
 import gzip
 from io import BytesIO
+import os
 import re
+from tempfile import TemporaryDirectory
 from unittest import TestCase
 
 import grin
@@ -527,3 +529,56 @@ class GrepTestCase(TestCase):
 
         gt = grin.GrepText(re.compile("ar"))
         self.assertEqual(gt.do_grep(BytesIO(gzip_text_compressed_trailing_garbage)), [(2, 0, "arborist\n", [(0, 2)])])
+
+
+class GrepPathTestCase(TestCase):
+    """grep_path opens a file once and classifies binary/gzip from the first block."""
+
+    def setUp(self) -> None:
+        self._tmp = TemporaryDirectory()
+        self.root = self._tmp.name
+        self.gt = grin.GrepText(re.compile("needle"))
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _write(self, name: str, data: bytes, *, gzipped: bool = False) -> str:
+        path = os.path.join(self.root, name)
+        if gzipped:
+            with gzip.open(path, "wb") as f:
+                f.write(data)
+        else:
+            with open(path, "wb") as f:
+                f.write(data)
+        return path
+
+    def test_text_file_is_grepped(self) -> None:
+        path = self._write("a.txt", b"foo\nthe needle here\nbar\n")
+        self.assertIn("needle here", self.gt.grep_path(path))
+
+    def test_text_file_without_match_is_empty(self) -> None:
+        path = self._write("a.txt", b"foo\nbar\n")
+        self.assertEqual(self.gt.grep_path(path), "")
+
+    def test_binary_file_is_skipped(self) -> None:
+        path = self._write("a.bin", b"junk\x00\x00needle\x00more")
+        self.assertEqual(self.gt.grep_path(path), "")
+
+    def test_gzip_text_is_grepped(self) -> None:
+        path = self._write("a.gz", b"a needle in gzipped text\n", gzipped=True)
+        self.assertIn("needle in gzipped text", self.gt.grep_path(path))
+
+    def test_gzip_binary_is_skipped(self) -> None:
+        path = self._write("b.gz", b"prefix\x00\x00needle\x00bytes", gzipped=True)
+        self.assertEqual(self.gt.grep_path(path), "")
+
+    def test_corrupt_gzip_is_skipped_not_fatal(self) -> None:
+        # A gzip magic header followed by a corrupt deflate stream raises
+        # zlib.error ("invalid code lengths set") -- which is neither OSError nor
+        # EOFError. grep_path must skip the file, not let it abort the search.
+        payload = bytes([0x1F, 0x8B, 0x08, 0x00, 0, 0, 0, 0, 0, 0xFF]) + bytes([0x05] * 30)
+        path = self._write("corrupt.gz", payload)
+        self.assertEqual(self.gt.grep_path(path), "")
+
+    def test_missing_file_is_empty(self) -> None:
+        self.assertEqual(self.gt.grep_path(os.path.join(self.root, "nope.txt")), "")

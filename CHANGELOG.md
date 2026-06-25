@@ -12,7 +12,7 @@
 * skip .git and more VCS dirs by default (.git, .jj, .sl, .pijul, _darcs, SCCS)
 * honor .gitignore/.ignore/.hgignore by default (--no-ignore to disable)
   also honor per-repo and user-global VCS excludes: git .git/info/exclude and core.excludesFile, hg .hg/hgrc and global hgrc [ui] ignore
-* speed up walking: no per-entry path resolution
+* speed up walking: one open per file (classify while grepping) and no per-entry path resolution
 
 ## 2.6.1
 

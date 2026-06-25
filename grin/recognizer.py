@@ -80,6 +80,7 @@ class FileRecognizer:
     binary_bytes: int = 4096
     include: str | None = None
     respect_ignore: bool = False
+    sniff_contents: bool = True
     skip_exts_simple: set[str] = field(init=False)
     skip_exts_endswith: list[str] = field(init=False)
 
@@ -255,6 +256,11 @@ class FileRecognizer:
         for ext in self.skip_exts_endswith:
             if filename_nc.endswith(ext):
                 return "skip"
+        if not self.sniff_contents:
+            # Defer binary/gzip detection to the reader, so the file is opened
+            # only once (see GrepText.grep_path). The candidate is reported as
+            # "text"; binary content is skipped at read time.
+            return "text"
         try:
             if self.is_binary(filename):
                 if self.is_gzipped_text(filename):
@@ -330,8 +336,14 @@ class FileRecognizer:
             yield from self._walk(path, entry, ignore, rel)
 
 
-def get_recognizer(options: Options) -> FileRecognizer:
-    """Get the file recognizer object from the configured options."""
+def get_recognizer(options: Options, sniff_contents: bool = True) -> FileRecognizer:
+    """Get the file recognizer object from the configured options.
+
+    Pass ``sniff_contents=False`` when the caller reads each file itself and can
+    classify binary/gzip from the first block (the grin CLI does this for a
+    single open per file); ``grind`` keeps the default so it can exclude binary
+    files without reading them twice.
+    """
 
     # always convert to set
     skip_dirs = set(
@@ -359,4 +371,5 @@ def get_recognizer(options: Options) -> FileRecognizer:
         skip_symlink_dirs=options.skip_symlink_dirs,
         include=options.include,
         respect_ignore=options.respect_ignore_files,
+        sniff_contents=sniff_contents,
     )

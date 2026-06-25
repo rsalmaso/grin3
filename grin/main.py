@@ -35,12 +35,14 @@ import re
 import stat
 import sys
 from typing import cast
+import zlib
 
 from . import types
 from .colors import STYLES
 from .datablock import DataBlock
 from .options import Options
-from .utils import get_line_offsets, to_str
+from .recognizer import GZIP_MAGIC
+from .utils import get_line_offsets, is_binary_string, to_str
 
 __all__ = ["GrepText"]
 
@@ -416,3 +418,39 @@ class GrepText:
             if filename != "-":
                 f.close()
         return self.report(unique_context, filename)
+
+    def grep_path(self, filename: str, encoding: str = "utf8") -> str:
+        """Classify and grep a real file in a single open.
+
+        Unlike :meth:`grep_a_file` (which delegates opening to a caller-supplied
+        ``opener``), this opens the file once, decides from the first block
+        whether it is binary (skipped, empty report) or gzip (decompressed), and
+        greps it -- avoiding the second open that content-classification used to
+        cost. Used by the grin CLI; ``-`` reads stdin as text.
+        """
+        if filename == "-":
+            return self.report(self.do_grep(sys.stdin, encoding), "<STDIN>")
+        try:
+            with open(filename, "rb") as fp:
+                head = fp.read(self.options.binary_bytes)
+                if head[:2] == GZIP_MAGIC:
+                    try:
+                        with gzip.open(filename) as gz:
+                            if is_binary_string(gz.read(self.options.binary_bytes)):
+                                return ""
+                            gz.seek(0)
+                            context = self.do_grep(gz, encoding)
+                    # BadGzipFile is an OSError, but a corrupt deflate stream
+                    # raises zlib.error (not an OSError) -- treat both, plus a
+                    # truncated file (EOFError), as "not searchable" rather than
+                    # letting one bad file abort the whole search.
+                    except (OSError, EOFError, zlib.error):
+                        return ""
+                elif is_binary_string(head):
+                    return ""
+                else:
+                    fp.seek(0)
+                    context = self.do_grep(fp, encoding)
+        except OSError:
+            return ""
+        return self.report(context, filename)

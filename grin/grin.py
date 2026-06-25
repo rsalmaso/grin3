@@ -28,17 +28,15 @@
 import argparse
 from dataclasses import dataclass
 import fnmatch
-import gzip
 import os
 import re
 import shlex
 import sys
-from typing import cast, Iterator
+from typing import Iterator
 
 from .main import GrepText
 from .options import Options
 from .recognizer import get_recognizer
-from .types import Opener
 from .utils import deprecate_option, get_regex
 
 __all__ = ["get_filenames", "get_grin_arg_parser"]
@@ -49,7 +47,7 @@ class GrinOptions(Options):
     pass
 
 
-def get_filenames(options: Options) -> Iterator[tuple[str, str]]:
+def get_filenames(options: Options, sniff_contents: bool = True) -> Iterator[tuple[str, str]]:
     """Generate the filenames to grep.
 
     Parameters
@@ -112,7 +110,7 @@ def get_filenames(options: Options) -> Iterator[tuple[str, str]]:
 
     # Go over our list of filenames and see if we can recognize each as
     # something we want to grep.
-    fr = get_recognizer(options)
+    fr = get_recognizer(options, sniff_contents=sniff_contents)
     for fn in files:
         # Special case text stdin.
         if fn == "-":
@@ -453,16 +451,11 @@ def main(argv: list[str] | None = None) -> None:
         regex = get_regex(options)
         g = GrepText(regex, options)
 
-        openers: dict[str, Opener] = {"text": cast(Opener, open), "gzip": cast(Opener, gzip.open)}
-        for filename, kind in get_filenames(options):
-            if kind in ["text", "gzip"]:
-                try:
-                    report = g.grep_a_file(filename, opener=openers[kind])
-                except (OSError, EOFError):
-                    if kind != "gzip":
-                        raise  # probably shouldn't happen; something weird
-                    report = g.grep_a_file(filename, opener=openers["text"])
-            sys.stdout.write(report)
+        # sniff_contents=False: files are classified (binary/gzip) and grepped
+        # in a single open by grep_path, instead of opening once to classify and
+        # again to read.
+        for filename, _kind in get_filenames(options, sniff_contents=False):
+            sys.stdout.write(g.grep_path(filename))
     except KeyboardInterrupt:
         raise SystemExit(0)
     except IOError as e:

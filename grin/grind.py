@@ -210,7 +210,9 @@ def main(argv: list[str] | None = None) -> None:
         options = get_grind_config(argv)
         # Define the output function.
         output = print_null if options.null_separated else print
-        fr = get_recognizer(options)
+        # grind lists every file (text/binary/gzip) and ignores the kind, so
+        # there is no need to open files to classify their contents.
+        fr = get_recognizer(options, sniff_contents=False)
         for dir in options.dirs:
             for filename, _ in fr.walk(dir):
                 if fnmatch.fnmatch(os.path.basename(filename), options.glob):
