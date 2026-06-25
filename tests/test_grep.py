@@ -26,8 +26,8 @@
 # SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 import gzip
-import re
 from io import BytesIO
+import re
 from unittest import TestCase
 
 import grin

@@ -39,7 +39,7 @@ grin = "grin.grin:main"
 grind = "grin.grind:main"
 
 [dependency-groups]
-dev = ["build", "black", "flake8", "isort", "mypy", "tox", "tox-uv", "twine"]
+dev = ["build", "mypy", "ruff", "tox", "tox-uv", "twine"]
 
 [tool.hatch.version]
 path = "grin/__init__.py"
@@ -57,28 +57,59 @@ include = [
     "/LICENSE.md",
     "/CHANGELOG.md",
     "/THANKS.md",
-    "/.flake8",
     "/tox.ini",
     "/pyproject.toml",
 ]
 exclude = ["**/*.so", "**/*.py~", "**/__pycache__"]
 
-[tool.black]
-exclude = '''
-/(
-  __pycache__
-)/
-'''
-include = '\.pyi?$'
+[tool.ruff]
 line-length = 120
-target-version = ['py310']
+target-version = "py310"
 
-[tool.isort]
-combine_as_imports = true
-default_section = "THIRDPARTY"
-force_grid_wrap = 0
-include_trailing_comma = true
-indent = 4
-line_length = 120
-multi_line_output = 3
-use_parentheses = true
+[tool.ruff.format]
+indent-style = "space"
+line-ending = "lf"
+quote-style = "double"
+
+[tool.ruff.lint]
+ignore = [
+    "B018", # Found useless expression. Either assign it to a variable or remove it.
+    "B026", # Star-arg unpacking after a keyword argument is strongly discouraged
+    "B904", # Within an except clause, raise exceptions with raise ... from err or raise ... from None to
+            # distinguish them from errors in exception handling.
+    "B905", # zip() without an explicit strict= parameter set. strict=True causes the resulting iterator
+            # to raise a ValueError if the arguments are exhausted at differing lengths.
+    "E722", # Do not use bare except, specify exception instead
+]
+fixable = [
+    "I",
+]
+unfixable = [
+    "F401", # don't remove unused import
+]
+select = [
+    "B", # flake8-bugbear
+    "C9", # mccabe
+    "E", # pycodestyle
+    "F", # pyflakes
+    "I", # isort
+    "Q",
+    "W", # pycodestyle
+]
+
+[tool.ruff.lint.flake8-quotes]
+inline-quotes = "double"
+
+[tool.ruff.lint.isort]
+combine-as-imports = false
+force-sort-within-sections = true
+force-wrap-aliases = true
+known-first-party = [
+    "grin",
+]
+known-third-party = [
+]
+order-by-type = false
+
+[tool.ruff.lint.mccabe]
+max-complexity = 18

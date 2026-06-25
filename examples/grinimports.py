@@ -3,14 +3,15 @@
 Transform Python files into normalized import statements for grepping.
 """
 
+from io import StringIO
 import os
 import shlex
 import sys
-from io import StringIO
 
 import compiler
-import grin
 from compiler.visitor import ASTVisitor, walk
+
+import grin
 
 __version__ = "1.2"
 

@@ -1,4 +1,5 @@
 syntax: regexp
+.ruff_cache/
 .tox/
 build/
 dist/

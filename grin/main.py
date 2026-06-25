@@ -27,15 +27,15 @@
 
 import bisect
 import gzip
+from io import UnsupportedOperation
 import itertools
 import os
 import re
 import stat
 import sys
-from io import UnsupportedOperation
 
 from .colors import COLOR_STYLE, colorize
-from .datablock import EMPTY_DATABLOCK, DataBlock
+from .datablock import DataBlock, EMPTY_DATABLOCK
 from .options import Options
 from .utils import get_line_offsets, to_str
 
@@ -131,7 +131,7 @@ class GrepText:
         else:
             before_start = prev.end - 1
             before_count = 0
-            for i in range(self.options.before_context):
+            for _ in range(self.options.before_context):
                 ofs = prev.data.rfind("\n", 0, before_start)
                 before_start = ofs
                 before_count += 1

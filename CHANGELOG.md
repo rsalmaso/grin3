@@ -5,6 +5,7 @@
 * modernize project setup/configuration
 * drop vagrant support
 * require Python >= 3.10
+* switch to ruff (replaces black/isort/flake8)
 
 ## 2.6.1
 

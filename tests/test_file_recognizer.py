@@ -29,18 +29,18 @@
 Test the file recognizer capabilities.
 """
 
+from contextlib import contextmanager
 import errno
 import gzip
 import os
+from pathlib import Path
 import shutil
 import socket
 import sys
-from contextlib import contextmanager
-from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
-from grin import GZIP_MAGIC, FileRecognizer
+from grin import FileRecognizer, GZIP_MAGIC
 
 
 @contextmanager
@@ -253,7 +253,7 @@ class FilesTextCase(TestCase):
             except Exception as e:
                 print("Could not delete %s: %s" % (filename, e), file=sys.stderr)
         os.unlink("socket_test")
-        for dirpath, dirnames, filenames in os.walk("tree"):
+        for dirpath, dirnames, _filenames in os.walk("tree"):
             # Make sure every directory can be deleted
             for dirname in dirnames:
                 os.chmod(os.path.join(dirpath, dirname), 0o700)

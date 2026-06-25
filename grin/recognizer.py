@@ -69,8 +69,8 @@ class FileRecognizer:
         self,
         skip_hidden_dirs=False,
         skip_hidden_files=False,
-        skip_dirs=set(),
-        skip_exts=set(),
+        skip_dirs=None,
+        skip_exts=None,
         skip_symlink_dirs=True,
         skip_symlink_files=True,
         binary_bytes=4096,
@@ -78,7 +78,9 @@ class FileRecognizer:
     ):
         self.skip_hidden_dirs = skip_hidden_dirs
         self.skip_hidden_files = skip_hidden_files
-        self.skip_dirs = skip_dirs
+        self.skip_dirs = skip_dirs if skip_dirs is not None else set()
+        if skip_exts is None:
+            skip_exts = set()
 
         # For speed, split extensions into the simple ones, that are
         # compatible with os.path.splitext and hence can all be

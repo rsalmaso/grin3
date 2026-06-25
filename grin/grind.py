@@ -186,7 +186,7 @@ def main(argv=None):
 
         fr = get_recognizer(args)
         for dir in args.dirs:
-            for filename, k in fr.walk(dir):
+            for filename, _ in fr.walk(dir):
                 if fnmatch.fnmatch(os.path.basename(filename), args.glob):
                     output(filename)
     except KeyboardInterrupt:

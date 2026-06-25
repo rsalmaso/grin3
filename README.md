@@ -280,7 +280,7 @@ and it is available via git mirrors on
 
 You are free to open a PR/MR/Bug where you want.
 
-The source code is formatted with [black], [isort] and [flake8].
+The source code is linted and formatted with [ruff].
 
 ## Testing
 
@@ -320,6 +320,4 @@ $ uv run --python 3.15 -m unittest discover tests
 [rak]: http://rak.rubyforge.org/
 [find]: http://www.gnu.org/software/findutils/
 [pip]: https://pip.pypa.io/en/stable/
-[black]: https://pypi.org/project/black/
-[isort]: https://pypi.org/project/isort/
-[flake8]: https://pypi.org/project/flake8/
+[ruff]: https://docs.astral.sh/ruff/

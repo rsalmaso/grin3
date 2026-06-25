@@ -3,12 +3,12 @@
 Transform Python code by omitting strings, comments, and/or code.
 """
 
+from io import BytesIO
 import os
 import shlex
 import string
 import sys
 import tokenize
-from io import BytesIO
 
 import grin
 
@@ -64,7 +64,7 @@ class Transformer:
         try:
             gen = tokenize.generate_tokens(f.readline)
             old_end = (1, 0)
-            for kind, token, start, end, line in gen:
+            for kind, token, start, end, _line in gen:
                 if old_end[0] == start[0]:
                     dx = start[1] - old_end[1]
                 else:
