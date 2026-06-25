@@ -7,7 +7,7 @@ name = "grin3"
 dynamic = ["version"]
 description = "A grep program configured the way I like it. (python3 port)"
 readme = "README.rst"
-requires-python = ">=3.5"
+requires-python = ">=3.10"
 license = { file = "LICENSE.txt" }
 authors = [{ name = "Robert Kern", email = "robert.kern@enthought.com" }]
 maintainers = [{ name = "Raffaele Salmaso", email = "raffaele@salmaso.org" }]
@@ -19,13 +19,12 @@ classifiers = [
     "Operating System :: OS Independent",
     "Programming Language :: Python",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.5",
-    "Programming Language :: Python :: 3.6",
-    "Programming Language :: Python :: 3.7",
-    "Programming Language :: Python :: 3.8",
-    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Programming Language :: Python :: Implementation :: CPython",
     "Programming Language :: Python :: Implementation :: PyPy",
     "Topic :: Utilities",
@@ -40,7 +39,7 @@ grin = "grin.grin:main"
 grind = "grin.grind:main"
 
 [dependency-groups]
-dev = ["build", "black", "flake8", "isort", "mypy", "twine"]
+dev = ["build", "black", "flake8", "isort", "mypy", "tox", "tox-uv", "twine"]
 
 [tool.hatch.version]
 path = "grin/__init__.py"
@@ -72,7 +71,7 @@ exclude = '''
 '''
 include = '\.pyi?$'
 line-length = 120
-target-version = ['py35']
+target-version = ['py310']
 
 [tool.isort]
 combine_as_imports = true

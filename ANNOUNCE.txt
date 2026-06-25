@@ -8,6 +8,7 @@ grin dev.
 
   * modernize project setup/configuration
   * drop vagrant support
+  * require Python >= 3.10
 
 grin 2.6.1 is a bug-fix release.
 
