@@ -321,6 +321,11 @@ class FilesTextCase(TestCase):
         fr = FileRecognizer()
         self.assertEqual(self._recognize("socket_test", fr), "skip")
 
+    def test_embedded_nul_path_is_unreadable(self) -> None:
+        # os.stat() raises ValueError (not OSError) on a path with an embedded
+        # NUL; a malformed entry must be skipped, not abort the walk.
+        self.assertEqual(FileRecognizer().recognize("bad\0name", None), "unreadable")
+
     def test_dir(self) -> None:
         fr = FileRecognizer()
         self.assertEqual(self._recognize_directory("dir", fr), "directory")

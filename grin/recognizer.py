@@ -213,7 +213,11 @@ class FileRecognizer:
                     return self.recognize_directory(filename, direntry)
                 else:
                     return "skip"
-        except OSError:
+        except (OSError, ValueError):
+            # OSError: the usual "cannot stat/read" case. ValueError: os.stat
+            # rejects a path with an embedded NUL ("embedded null character in
+            # path") -- a malformed entry (e.g. from --files-from-file) must be
+            # skipped, not abort the whole walk.
             return "unreadable"
 
     def recognize_directory(self, filename: str, direntry: DirEntry = None) -> str:
