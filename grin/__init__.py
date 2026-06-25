@@ -32,32 +32,7 @@ from .options import Options  # noqa: F401
 from .recognizer import GZIP_MAGIC, FileRecognizer, get_recognizer  # noqa: F401
 from .utils import get_line_offsets, get_regex, is_binary_string  # noqa: F401
 
-
-def get_version(version=None):
-    "Returns a PEP 386-compliant version number from VERSION."
-    assert len(version) == 5
-    assert version[3] in ("alpha", "beta", "rc", "final")
-
-    # Now build the two parts of the version number:
-    # main = X.Y[.Z]
-    # sub = .devN - for pre-alpha releases
-    #     | {a|b|c}N - for alpha, beta and rc releases
-
-    parts = 2 if version[2] == 0 else 3
-    main = ".".join(str(x) for x in version[:parts])
-
-    sub = ""
-
-    if version[3] != "final":
-        mapping = {"alpha": "a", "beta": "b", "rc": "c"}
-        sub = mapping[version[3]] + str(version[4])
-
-    return str(main + sub)
-
-
-# Constants
-VERSION = (2, 6, 1, "final", 0)
-__version__ = get_version(VERSION)
+__version__ = "2.6.1"
 __author__ = "Robert Kern"
 __author_email__ = "robert.kern@enthought.com"
 __maintainer__ = "Raffaele Salmaso"

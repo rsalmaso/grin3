@@ -4,6 +4,10 @@ files, primarily source code.
  Download:     http://pypi.python.org/pypi/grin3
  License:      BSD
 
+grin dev.
+
+  * modernize project setup/configuration
+
 grin 2.6.1 is a bug-fix release.
 
   * detect bad gzip files (thanks Charles Cazabon)

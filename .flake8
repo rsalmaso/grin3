@@ -1,0 +1,8 @@
+[flake8]
+exclude = build,.git,.hg,.tox,.lib,__pycache__
+# E203 doesn't work for slicing
+# W503 talks about operator formatting which is too opinionated.
+ignore = E203, W503, C819
+max-complexity = 18
+max-line-length = 120
+select = B,C,E,F,W,T4,B9

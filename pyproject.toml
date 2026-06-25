@@ -1,3 +1,69 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "grin3"
+dynamic = ["version"]
+description = "A grep program configured the way I like it. (python3 port)"
+readme = "README.rst"
+requires-python = ">=3.5"
+license = { file = "LICENSE.txt" }
+authors = [{ name = "Robert Kern", email = "robert.kern@enthought.com" }]
+maintainers = [{ name = "Raffaele Salmaso", email = "raffaele@salmaso.org" }]
+classifiers = [
+    "License :: OSI Approved :: BSD License",
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.5",
+    "Programming Language :: Python :: 3.6",
+    "Programming Language :: Python :: 3.7",
+    "Programming Language :: Python :: 3.8",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Programming Language :: Python :: Implementation :: PyPy",
+    "Topic :: Utilities",
+]
+
+[project.urls]
+Github = "https://github.com/rsalmaso/grin3"
+Gitlab = "https://gitlab.com/rsalmaso/grin3"
+
+[project.scripts]
+grin = "grin.grin:main"
+grind = "grin.grind:main"
+
+[dependency-groups]
+dev = ["build", "black", "flake8", "isort", "mypy", "twine"]
+
+[tool.hatch.version]
+path = "grin/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["grin"]
+exclude = ["**/*.so", "**/*.py~"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "/grin",
+    "/tests",
+    "/examples",
+    "/README.rst",
+    "/LICENSE.txt",
+    "/ANNOUNCE.txt",
+    "/THANKS.txt",
+    "/.flake8",
+    "/tox.ini",
+    "/pyproject.toml",
+]
+exclude = ["**/*.so", "**/*.py~", "**/__pycache__"]
+
 [tool.black]
 exclude = '''
 /(
@@ -6,5 +72,14 @@ exclude = '''
 '''
 include = '\.pyi?$'
 line-length = 120
-safe = true
 target-version = ['py35']
+
+[tool.isort]
+combine_as_imports = true
+default_section = "THIRDPARTY"
+force_grid_wrap = 0
+include_trailing_comma = true
+indent = 4
+line_length = 120
+multi_line_output = 3
+use_parentheses = true
