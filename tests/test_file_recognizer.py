@@ -29,6 +29,7 @@
 Test the file recognizer capabilities.
 """
 
+import argparse
 from contextlib import contextmanager
 import errno
 import gzip
@@ -41,7 +42,7 @@ from tempfile import TemporaryDirectory
 from typing import Callable, cast, Generator, IO
 from unittest import TestCase
 
-from grin import FileRecognizer, GZIP_MAGIC
+from grin import FileRecognizer, get_grin_arg_parser, get_grind_arg_parser, GZIP_MAGIC
 from grin.types import DirEntry
 
 # The fixture helpers open files for *writing* binary content, unlike grin's
@@ -542,3 +543,46 @@ class DirEntryFilesTextCase_DirEntry(FilesTextCase):
 
     def _recognize_directory(self, filename: str, fr: FileRecognizer) -> str:
         return self._do_recognize(filename, fr, fr.recognize_directory)
+
+
+class DefaultSkipDirsTestCase(TestCase):
+    """The default skip-dirs list should cover common VCS metadata dirs."""
+
+    # Markers for: CVS, RCS, SCCS, Subversion, Mercurial, Bazaar, Git,
+    # Jujutsu, Sapling, Pijul, Darcs.
+    VCS_DIRS = [
+        "CVS",
+        "RCS",
+        "SCCS",
+        ".svn",
+        ".hg",
+        ".bzr",
+        ".git",
+        ".jj",
+        ".sl",
+        ".pijul",
+        "_darcs",
+    ]
+
+    def _default_skip_dirs(self, parser: argparse.ArgumentParser, argv: list[str]) -> set[str]:
+        args = parser.parse_args(argv)
+        return {d for d in args.skip_dirs.split(",") if d}
+
+    def test_grin_default_skips_vcs_dirs(self) -> None:
+        skip_dirs = self._default_skip_dirs(get_grin_arg_parser(), ["regex"])
+        for name in self.VCS_DIRS:
+            with self.subTest(dir=name):
+                self.assertIn(name, skip_dirs)
+
+    def test_grind_default_skips_vcs_dirs(self) -> None:
+        skip_dirs = self._default_skip_dirs(get_grind_arg_parser(), [])
+        for name in self.VCS_DIRS:
+            with self.subTest(dir=name):
+                self.assertIn(name, skip_dirs)
+
+    def test_vcs_dirs_skipped_without_hidden_skip(self) -> None:
+        skip_dirs = self._default_skip_dirs(get_grin_arg_parser(), ["regex"])
+        fr = FileRecognizer(skip_dirs=skip_dirs, skip_hidden_dirs=False)
+        for name in self.VCS_DIRS:
+            with self.subTest(dir=name):
+                self.assertEqual(fr.recognize_directory(name, None), "skip")

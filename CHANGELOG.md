@@ -9,6 +9,7 @@
 * add mypy config and tox env
 * add type hints (mypy strict)
 * port grinimports example from compiler (py2) to ast (py3)
+* skip .git and more VCS dirs by default (.git, .jj, .sl, .pijul, _darcs, SCCS)
 
 ## 2.6.1
 

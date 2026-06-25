@@ -333,7 +333,7 @@ def get_grin_arg_parser(parser: argparse.ArgumentParser | None = None) -> argpar
     parser.add_argument(
         "-d",
         "--skip-dirs",
-        default="CVS,RCS,.svn,.hg,.bzr,build,dist,target,node_modules",
+        default="CVS,RCS,SCCS,.svn,.hg,.bzr,.git,.jj,.sl,.pijul,_darcs,build,dist,target,node_modules",
         help="comma-separated list of directory names to skip [default=%(default)r]",
     )
     parser.add_argument(
