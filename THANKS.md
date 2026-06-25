@@ -1,5 +1,4 @@
-Acknowledgements
-----------------
+# Acknowledgements
 
 Charles Cazabon for -F/--fixed-string option.
 
