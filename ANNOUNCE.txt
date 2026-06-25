@@ -7,6 +7,7 @@ files, primarily source code.
 grin dev.
 
   * modernize project setup/configuration
+  * drop vagrant support
 
 grin 2.6.1 is a bug-fix release.
 

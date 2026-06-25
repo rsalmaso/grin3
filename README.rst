@@ -272,21 +272,14 @@ Running unittests::
 tox
 ~~~
 
-Run all tests into dedicated virtualenvs, and check code style.
+Run all tests in dedicated virtualenvs, and check code style. The ``tox-uv``
+plugin provisions the interpreters (including the Python 3.15 beta) via uv::
 
-vagrant
-~~~~~~~
+  $ uv run --group dev tox
 
-There is a simple vagrant config to install a preconfigured system with everything needed to run tests locally.
+To run the suite against a single interpreter, e.g. the 3.15 beta::
 
-Just run::
-
-  $ vagrant up
-  # and wait for provisioning
-  $ vagrant ssh
-  $ tox -e ALL
-
-It will run all tests suite on all supported python versions
+  $ uv run --python 3.15 -m unittest discover tests
 
 
 To Do
