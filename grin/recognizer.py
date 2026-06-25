@@ -296,8 +296,11 @@ class FileRecognizer:
         startpath: str,
         direntry: DirEntry,
         ignore: IgnoreStack | None,
-        root: str,
+        relbase: str,
     ) -> Generator[tuple[str, str], None, None]:
+        # ``relbase`` is the POSIX path of ``startpath`` relative to the search
+        # root (""/at the root). It is threaded down the recursion so we never
+        # call the costly os.path.relpath()/abspath() per entry.
         kind = self.recognize(startpath, direntry)
         if kind in ("binary", "text", "gzip"):
             yield startpath, kind
@@ -316,8 +319,8 @@ class FileRecognizer:
             ignore = ignore.push(startpath, relbase, frozenset(entry.name for entry in entries))
         for entry in entries:
             path = os.path.join(startpath, entry.name)
+            rel = entry.name if not relbase else f"{relbase}/{entry.name}"
             if ignore is not None:
-                rel = os.path.relpath(path, root).replace(os.sep, "/")
                 try:
                     is_dir = entry.is_dir()
                 except OSError:
