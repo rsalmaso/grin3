@@ -25,12 +25,24 @@
 # (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 # SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+from argparse import Namespace
 import gzip
 from io import BytesIO
 import re
 from unittest import TestCase
 
 import grin
+
+
+def make_regex(regex, *, re_flags=None, fixed_string=False, word_regexp=False):
+    args = Namespace(
+        regex=regex,
+        re_flags=re_flags if re_flags is not None else [],
+        fixed_string=fixed_string,
+        word_regexp=word_regexp,
+    )
+    return grin.utils.get_regex(args)
+
 
 all_foo = b"""foo
 foo
@@ -425,8 +437,7 @@ class GrepTestCase(TestCase):
     def test_fixed_string_option(self):
         # -F/--fixed-string works with unescaped regex metachars
 
-        options = grin.Options(fixed_string=True, regex="foo(", re_flags=[], before_context=0, after_context=0)
-        regex_with_metachars = grin.GrepText(grin.utils.get_regex(options))
+        regex_with_metachars = grin.GrepText(make_regex("foo(", fixed_string=True))
         self.assertEqual(
             regex_with_metachars.do_grep(BytesIO(regex_metachar_foo)),
             [(2, 0, "def foo(...):\n", [(4, 8)])],
@@ -436,8 +447,7 @@ class GrepTestCase(TestCase):
         # -a/--ascii
 
         # No match when in ascii mode
-        options = grin.Options(regex=r"\d", re_flags=[re.A], before_context=0, after_context=0)
-        regex_unicode = grin.GrepText(grin.utils.get_regex(options))
+        regex_unicode = grin.GrepText(make_regex(r"\d", re_flags=[re.A]))
         self.assertEqual(
             regex_unicode.do_grep(BytesIO(unicode_digits)),
             [],
@@ -445,8 +455,7 @@ class GrepTestCase(TestCase):
         # [(1, 0, 'an Arabic-Indic digit ٢ on the\n', [(22, 23)])]
 
         # Unicode (default)
-        options = grin.Options(regex=r"\d", re_flags=[], before_context=0, after_context=0)
-        regex_unicode = grin.GrepText(grin.utils.get_regex(options))
+        regex_unicode = grin.GrepText(make_regex(r"\d"))
         self.assertEqual(
             regex_unicode.do_grep(BytesIO(unicode_digits)),
             [(1, 0, "an Arabic-Indic digit ٢ on the\n", [(22, 23)])],
@@ -456,16 +465,14 @@ class GrepTestCase(TestCase):
         # -w/--word-regexp
 
         # Not a word-match
-        options = grin.Options(word_regexp=True, regex="tes", re_flags=[], before_context=0, after_context=0)
-        regex_on_word_boundaries = grin.GrepText(grin.utils.get_regex(options))
+        regex_on_word_boundaries = grin.GrepText(make_regex("tes", word_regexp=True))
         self.assertEqual(
             regex_on_word_boundaries.do_grep(BytesIO(word_boundaries)),
             [],
         )
 
         # Word-match
-        options = grin.Options(word_regexp=True, regex="test", re_flags=[], before_context=0, after_context=0)
-        regex_on_word_boundaries = grin.GrepText(grin.utils.get_regex(options))
+        regex_on_word_boundaries = grin.GrepText(make_regex("test", word_regexp=True))
         self.assertEqual(
             regex_on_word_boundaries.do_grep(BytesIO(word_boundaries)),
             [(1, 0, "This is a test.\n", [(10, 14)])],
