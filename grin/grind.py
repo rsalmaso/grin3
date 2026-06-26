@@ -188,8 +188,11 @@ def get_grind_config(argv: list[str] | None = None) -> GrindOptions:
         argv = [sys.argv[0]] + env_args + sys.argv[1:]
     parser = get_grind_arg_parser()
     args = parser.parse_args(argv[1:])
+    dirs = list(args.dirs)
+    if args.sys_path:
+        dirs.extend(sys.path)
     options = GrindOptions(
-        dirs=args.dirs,
+        dirs=dirs,
         glob=args.glob,
         null_separated=args.null_separated,
         sys_path=args.sys_path,
