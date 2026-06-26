@@ -415,7 +415,7 @@ class GrepText:
         try:
             unique_context = self.do_grep(f, encoding)
         finally:
-            if filename != "-":
+            if f is not sys.stdin:
                 f.close()
         return self.report(unique_context, filename)
 
