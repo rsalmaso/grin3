@@ -418,7 +418,6 @@ def get_grin_config(argv: list[str] | None = None) -> GrinOptions:
         argv = [sys.argv[0]] + env_args + sys.argv[1:]
     parser = get_grin_arg_parser()
     args = parser.parse_args(argv[1:])
-    use_term_color = not args.no_color and sys.stdout.isatty() and (os.environ.get("TERM") != "dumb")
 
     # handle deprecated --{no,use,force}-color options
     isatty = sys.stdout.isatty() and (os.environ.get("TERM") != "dumb")
@@ -430,7 +429,7 @@ def get_grin_config(argv: list[str] | None = None) -> GrinOptions:
     return GrinOptions(
         before_context=args.context if args.context is not None else args.before_context,
         after_context=args.context if args.context is not None else args.after_context,
-        use_color=args.force_color or use_term_color,
+        use_color=args.use_color,
         show_line_numbers=args.show_line_numbers,
         show_match=args.show_match,
         show_filename=args.show_filename,
