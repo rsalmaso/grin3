@@ -401,7 +401,7 @@ def get_grin_arg_parser(parser: argparse.ArgumentParser | None = None) -> argpar
     parser.add_argument(
         "-x",
         "--encoding",
-        default=sys.stdout.encoding,
+        default=sys.stdout.encoding or "utf8",
         help="Encoding from which to open the included files from in order for the regex"
         " and the stdout output to work properly. Default to your terminal output encoding.",
     )
@@ -430,6 +430,7 @@ def get_grin_config(argv: list[str] | None = None) -> GrinOptions:
         before_context=args.context if args.context is not None else args.before_context,
         after_context=args.context if args.context is not None else args.after_context,
         use_color=args.use_color,
+        encoding=args.encoding,
         show_line_numbers=args.show_line_numbers,
         show_match=args.show_match,
         show_filename=args.show_filename,

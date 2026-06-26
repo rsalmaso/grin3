@@ -51,6 +51,7 @@ class Options:
     fixed_string: bool = False
     word_regexp: bool = False
     use_color: bool = False
+    encoding: str = "utf8"
     regex: str = ""
     files: list[str] = field(default_factory=list)
     sys_path: bool = False

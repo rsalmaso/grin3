@@ -35,6 +35,7 @@ free-threaded build (``Py_GIL_DISABLED``) there is no GIL, so threads are used
 
 from collections.abc import Iterable, Iterator
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+import functools
 import os
 import sysconfig
 
@@ -52,11 +53,13 @@ MIN_PARALLEL_FILES = 16
 
 # Per-process GrepText, built once by the pool initializer (process backend).
 _worker_grep: GrepText | None = None
+_worker_encoding: str = "utf8"
 
 
 def _init_worker(options: Options) -> None:
-    global _worker_grep
+    global _worker_grep, _worker_encoding
     _worker_grep = GrepText(get_regex(options), options)
+    _worker_encoding = options.encoding
 
 
 def _grep_in_worker(filename: str) -> str:
@@ -84,14 +87,15 @@ def parallel_grep(grep_text: GrepText, options: Options, filenames: Iterable[str
     files = list(filenames)
     if workers <= 1 or len(files) < MIN_PARALLEL_FILES:
         for filename in files:
-            yield grep_text.grep_path(filename)
+            yield grep_text.grep_path(filename, options.encoding)
         return
 
     # ~16 chunks per worker balances load while amortizing dispatch overhead.
     chunksize = max(1, len(files) // (workers * 16))
     if GIL_DISABLED:
+        grep_one = functools.partial(grep_text.grep_path, encoding=options.encoding)
         with ThreadPoolExecutor(max_workers=workers) as thread_pool:
-            yield from thread_pool.map(grep_text.grep_path, files, chunksize=chunksize)
+            yield from thread_pool.map(grep_one, files, chunksize=chunksize)
     else:
         with ProcessPoolExecutor(max_workers=workers, initializer=_init_worker, initargs=(options,)) as process_pool:
             yield from process_pool.map(_grep_in_worker, files, chunksize=chunksize)
