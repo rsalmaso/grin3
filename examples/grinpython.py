@@ -54,13 +54,19 @@ class Transformer:
         """
         return s.translate(self.space_table)
 
-    def __call__(self, filename: str, mode: str = "rt") -> IO[str]:
+    def __call__(self, filename: str, mode: str = "rb") -> IO[str]:
         """
         Open a file and convert it to a filelike object with transformed
         contents.
+
+        ``mode`` is ignored: GrepText opens files in binary ("rb"), but
+        tokenize.generate_tokens() needs text, so we always open with
+        tokenize.open() (which honors the source's PEP 263 encoding cookie).
+        The resulting StringIO of text flows through GrepText unchanged
+        (utils.to_str passes str through).
         """
         g: StringIO = StringIO()
-        f: IO[str] = open(filename, mode)
+        f: IO[str] = tokenize.open(filename)
         try:
             gen = tokenize.generate_tokens(f.readline)
             old_end = (1, 0)
@@ -127,6 +133,27 @@ def get_grinpython_config(argv: list[str] | None = None) -> GrinpythonOptions:
         before_context=args.context if args.context is not None else 0,
         after_context=args.context if args.context is not None else 0,
         use_color=args.force_color or _isatty,
+        encoding=args.encoding,
+        show_line_numbers=args.show_line_numbers,
+        show_match=args.show_match,
+        show_filename=args.show_filename,
+        show_emacs=args.show_emacs,
+        skip_hidden_dirs=args.skip_hidden_dirs,
+        skip_hidden_files=args.skip_hidden_files,
+        skip_backup_files=args.skip_backup_files,
+        skip_dirs=set([x for x in args.skip_dirs.split(",") if x]),
+        skip_exts=set([x for x in args.skip_exts.split(",") if x]),
+        skip_symlink_files=not args.follow_symlinks,
+        skip_symlink_dirs=not args.follow_symlinks,
+        re_flags=args.re_flags,
+        regex=args.regex,
+        files=args.files,
+        files_from_file=args.files_from_file,
+        null_separated=args.null_separated,
+        include=args.include,
+        sys_path=args.sys_path,
+        respect_ignore_files=args.respect_ignore_files,
+        jobs=args.jobs,
         python_code=args.python_code,
         comments=args.comments,
         strings=args.strings,
