@@ -13,6 +13,7 @@
 * honor .gitignore/.ignore/.hgignore by default (--no-ignore to disable)
   also honor per-repo and user-global VCS excludes: git .git/info/exclude and core.excludesFile, hg .hg/hgrc and global hgrc [ui] ignore
 * speed up walking: one open per file (classify while grepping) and no per-entry path resolution
+* search files in parallel by default (-j/--jobs, 1 to disable); processes on standard CPython, threads on free-threaded builds
 
 ## 2.6.1
 

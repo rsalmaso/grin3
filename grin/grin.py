@@ -36,6 +36,7 @@ from typing import Iterator
 
 from .main import GrepText
 from .options import Options
+from .parallel import parallel_grep
 from .recognizer import get_recognizer
 from .utils import deprecate_option, get_regex
 
@@ -389,6 +390,13 @@ def get_grin_arg_parser(parser: argparse.ArgumentParser | None = None) -> argpar
         default=True,
         help="do not honor .gitignore/.ignore/.hgignore files",
     )
+    parser.add_argument(
+        "-J",
+        "--jobs",
+        type=int,
+        default=0,
+        help="number of files to search in parallel [default: number of CPUs; 1 disables]",
+    )
 
     parser.add_argument(
         "-x",
@@ -442,6 +450,7 @@ def get_grin_config(argv: list[str] | None = None) -> GrinOptions:
         include=args.include,
         sys_path=args.sys_path,
         respect_ignore_files=args.respect_ignore_files,
+        jobs=args.jobs,
     )
 
 
@@ -454,8 +463,12 @@ def main(argv: list[str] | None = None) -> None:
         # sniff_contents=False: files are classified (binary/gzip) and grepped
         # in a single open by grep_path, instead of opening once to classify and
         # again to read.
-        for filename, _kind in get_filenames(options, sniff_contents=False):
-            sys.stdout.write(g.grep_path(filename))
+        filenames = (filename for filename, _kind in get_filenames(options, sniff_contents=False))
+        # parallel_grep greps files concurrently (processes on a standard build,
+        # threads on a free-threaded one) while preserving the sorted-filename
+        # order, so the output is identical to a sequential run.
+        for report in parallel_grep(g, options, filenames, options.jobs):
+            sys.stdout.write(report)
     except KeyboardInterrupt:
         raise SystemExit(0)
     except IOError as e:

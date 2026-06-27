@@ -58,3 +58,4 @@ class Options:
     null_separated: bool = False
     include: str = "*"
     respect_ignore_files: bool = True
+    jobs: int = 0

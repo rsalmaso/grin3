@@ -237,6 +237,17 @@ per-repo excludes apply only when its root is at or below where the search
 starts. Paths given explicitly on the command line are always searched, never
 ignored.
 
+## Parallelism
+
+grin searches files in parallel by default, using one worker per CPU. The output
+order is unchanged (still sorted by filename). Control the worker count with
+`-j`/`--jobs`:
+
+```bash
+$ grin -j4 some_regex      # four workers
+$ grin -j1 some_regex      # sequential
+```
+
 ## Using grind
 
 To find files matching the glob "foo\*.py" in this directory or any subdirectory
