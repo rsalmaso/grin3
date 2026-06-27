@@ -18,3 +18,5 @@ syntax: glob
 *.pyc
 *.kpf
 *.orig
+.coverage
+.coverage.*

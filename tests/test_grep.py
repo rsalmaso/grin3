@@ -26,13 +26,15 @@
 # SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 import gzip
-from io import BytesIO
+from io import BytesIO, StringIO
 import os
 import re
 from tempfile import TemporaryDirectory
-from unittest import TestCase
+from unittest import mock, TestCase
 
 import grin
+import grin.main
+from grin.main import BlockContextType
 
 
 def make_regex(
@@ -582,3 +584,124 @@ class GrepPathTestCase(TestCase):
 
     def test_missing_file_is_empty(self) -> None:
         self.assertEqual(self.gt.grep_path(os.path.join(self.root, "nope.txt")), "")
+
+
+class MultiBlockTestCase(TestCase):
+    """Force the slow, multi-block read path and confirm it matches a single read."""
+
+    # A body large enough to span several blocks once READ_BLOCKSIZE is shrunk,
+    # with matches surrounded by context that must survive block boundaries.
+    body = (b"alpha\n" * 4 + b"needle one\n" + b"beta\n" * 6 + b"needle two\n" + b"gamma\n" * 4).decode()
+
+    def _grep(self, options: grin.Options) -> BlockContextType:
+        return grin.GrepText(re.compile("needle"), options).do_grep(BytesIO(self.body.encode()))
+
+    def test_multiblock_equals_singleblock_no_context(self) -> None:
+        options = grin.Options()
+        expected = self._grep(options)
+        with mock.patch("grin.main.READ_BLOCKSIZE", 16):
+            self.assertEqual(self._grep(options), expected)
+
+    def test_multiblock_equals_singleblock_with_context(self) -> None:
+        options = grin.Options(before_context=2, after_context=2)
+        expected = self._grep(options)
+        with mock.patch("grin.main.READ_BLOCKSIZE", 16):
+            self.assertEqual(self._grep(options), expected)
+
+    def test_multiblock_finds_both_matches(self) -> None:
+        with mock.patch("grin.main.READ_BLOCKSIZE", 16):
+            result = self._grep(grin.Options())
+        self.assertEqual([line for _, _, line, _ in result], ["needle one\n", "needle two\n"])
+
+
+class ReportTestCase(TestCase):
+    """Exercise the formatting branches of GrepText.report()."""
+
+    match: BlockContextType = [(0, grin.main.MATCH, "foo\n", [(0, 3)])]
+
+    def _report(
+        self,
+        options: grin.Options,
+        context: BlockContextType | None = None,
+        filename: str = "f.txt",
+    ) -> str:
+        context = self.match if context is None else context
+        return grin.GrepText(re.compile("foo"), options).report(context, filename)
+
+    def test_empty_context_is_empty_string(self) -> None:
+        self.assertEqual(self._report(grin.Options(), context=[]), "")
+
+    def test_files_with_matches_shows_only_filename(self) -> None:
+        self.assertEqual(self._report(grin.Options(show_match=False)), "f.txt\n")
+
+    def test_line_numbers_default(self) -> None:
+        self.assertEqual(
+            self._report(grin.Options(show_filename=False)),
+            "    1 : foo\n",
+        )
+
+    def test_no_line_numbers(self) -> None:
+        self.assertEqual(
+            self._report(grin.Options(show_filename=False, show_line_numbers=False)),
+            "foo\n",
+        )
+
+    def test_emacs_format(self) -> None:
+        self.assertEqual(self._report(grin.Options(show_emacs=True)), "f.txt:1: foo\n")
+
+    def test_filename_header_when_shown(self) -> None:
+        out = self._report(grin.Options())
+        self.assertTrue(out.startswith("f.txt:\n"))
+
+    def test_color_wraps_match_span(self) -> None:
+        out = self._report(grin.Options(use_color=True, show_filename=False, show_line_numbers=False))
+        self.assertEqual(out, "\x1b[30;43mfoo\x1b[0m\n")
+
+    def test_color_offset_tracking_two_spans(self) -> None:
+        # Two spans on one line: the second span's offset must account for the
+        # color codes inserted around the first.
+        context: BlockContextType = [(0, grin.main.MATCH, "foo bar foo\n", [(0, 3), (8, 11)])]
+        out = self._report(
+            grin.Options(use_color=True, show_filename=False, show_line_numbers=False),
+            context=context,
+        )
+        self.assertEqual(out, "\x1b[30;43mfoo\x1b[0m bar \x1b[30;43mfoo\x1b[0m\n")
+
+
+class UniquifyContextTestCase(TestCase):
+    def setUp(self) -> None:
+        self.gt = grin.GrepText(re.compile("x"))
+
+    def test_match_preferred_over_context_on_same_line(self) -> None:
+        context: BlockContextType = [
+            (5, grin.main.POST, "a\n", None),
+            (5, grin.main.MATCH, "a\n", [(0, 1)]),
+            (3, grin.main.PRE, "b\n", None),
+        ]
+        self.assertEqual(
+            self.gt.uniquify_context(context),
+            [(3, grin.main.PRE, "b\n", None), (5, grin.main.MATCH, "a\n", [(0, 1)])],
+        )
+
+    def test_post_preferred_when_no_match(self) -> None:
+        context: BlockContextType = [
+            (2, grin.main.PRE, "p\n", None),
+            (2, grin.main.POST, "p\n", None),
+        ]
+        self.assertEqual(self.gt.uniquify_context(context), [(2, grin.main.POST, "p\n", None)])
+
+
+class GrepAFileTestCase(TestCase):
+    """grep_a_file() uses a caller-supplied opener and special-cases stdin."""
+
+    def test_stdin_dash(self) -> None:
+        gt = grin.GrepText(re.compile("needle"))
+        with mock.patch("sys.stdin", StringIO("foo\nthe needle here\nbar\n")):
+            out = gt.grep_a_file("-")
+        self.assertIn("needle here", out)
+        self.assertIn("<STDIN>", out)
+
+    def test_missing_file_raises(self) -> None:
+        gt = grin.GrepText(re.compile("needle"))
+        with self.assertRaises(OSError):
+            gt.grep_a_file("/no/such/file/here.txt")

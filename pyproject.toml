@@ -40,7 +40,14 @@ grin = "grin.grin:main"
 grind = "grin.grind:main"
 
 [dependency-groups]
-dev = ["build", "mypy", "ruff", "tox", "tox-uv", "twine"]
+dev = ["build", "coverage", "mypy", "ruff", "tox", "tox-uv", "twine"]
+
+[tool.coverage.run]
+branch = true
+source = ["grin"]
+
+[tool.coverage.report]
+show_missing = true
 
 [tool.hatch.version]
 path = "grin/__init__.py"

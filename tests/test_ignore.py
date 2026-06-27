@@ -31,41 +31,10 @@ Test that grin honors .gitignore / .ignore / .hgignore files while walking.
 
 import os
 from tempfile import TemporaryDirectory
-from unittest import mock, TestCase
+from unittest import mock
 
 from grin import FileRecognizer
-
-
-def build_tree(root: str, files: dict[str, str]) -> None:
-    for rel, content in files.items():
-        path = os.path.join(root, rel)
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8") as fp:
-            fp.write(content)
-
-
-class _IsolatedEnvTestCase(TestCase):
-    """Point the global git/hg config env at an empty home so the developer's
-    real ~/.gitignore / global excludes never leak into the ignore tests."""
-
-    def setUp(self) -> None:
-        super().setUp()
-        tmp = TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        home = tmp.name
-        nowhere = os.path.join(home, "nonexistent")
-        patcher = mock.patch.dict(
-            os.environ,
-            {
-                "HOME": home,
-                "XDG_CONFIG_HOME": os.path.join(home, "config"),
-                "GIT_CONFIG_GLOBAL": nowhere,
-                "HGRCPATH": nowhere,
-            },
-        )
-        patcher.start()
-        self.addCleanup(patcher.stop)
-
+from tests._helpers import build_tree, IsolatedVCSEnvMixin
 
 # (name, files-to-create, paths-that-must-be-ignored, paths-that-must-be-kept)
 CASES: list[tuple[str, dict[str, str], set[str], set[str]]] = [
@@ -139,7 +108,7 @@ CASES: list[tuple[str, dict[str, str], set[str], set[str]]] = [
 ]
 
 
-class IgnoreWalkTestCase(_IsolatedEnvTestCase):
+class IgnoreWalkTestCase(IsolatedVCSEnvMixin):
     def _walk(self, files: dict[str, str], respect_ignore: bool) -> set[str]:
         with TemporaryDirectory() as root:
             build_tree(root, files)
@@ -160,7 +129,7 @@ class IgnoreWalkTestCase(_IsolatedEnvTestCase):
                 self.assertEqual((ignored | kept) - walked, set())
 
 
-class RepoAndGlobalExcludesTestCase(_IsolatedEnvTestCase):
+class RepoAndGlobalExcludesTestCase(IsolatedVCSEnvMixin):
     """Per-repo (.git/info/exclude, .hg/hgrc) and user-global git/hg excludes."""
 
     def _walk(self, files: dict[str, str], env: dict[str, str] | None = None) -> set[str]:

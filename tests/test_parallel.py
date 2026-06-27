@@ -34,7 +34,7 @@ import io
 import os
 import re
 from tempfile import TemporaryDirectory
-from unittest import TestCase
+from unittest import mock, TestCase
 
 import grin
 import grin.grin
@@ -80,6 +80,15 @@ class ParallelGrepTestCase(TestCase):
         self.assertEqual(resolve_jobs(3), 3)
         self.assertEqual(resolve_jobs(1), 1)
         self.assertGreaterEqual(resolve_jobs(0), 1)
+
+    def test_resolve_jobs_auto_uses_cpu_count(self) -> None:
+        with mock.patch("grin.parallel.os.cpu_count", return_value=7):
+            self.assertEqual(resolve_jobs(0), 7)
+
+    def test_resolve_jobs_auto_falls_back_to_one(self) -> None:
+        # os.cpu_count() can return None; resolve_jobs must not return None.
+        with mock.patch("grin.parallel.os.cpu_count", return_value=None):
+            self.assertEqual(resolve_jobs(0), 1)
 
 
 class GrinParallelOutputTestCase(TestCase):

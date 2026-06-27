@@ -15,6 +15,7 @@
 * speed up walking: one open per file (classify while grepping) and no per-entry path resolution
 * search files in parallel by default (-j/--jobs, 1 to disable); processes on standard CPython, threads on free-threaded builds
 * skip (instead of crashing on) paths with an embedded NUL while walking
+* expand the test suite (grind, colors, datablock, utils, CLI) and add a coverage tox env
 
 ## 2.6.1
 

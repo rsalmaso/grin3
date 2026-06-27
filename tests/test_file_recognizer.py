@@ -30,7 +30,6 @@ Test the file recognizer capabilities.
 """
 
 import argparse
-from contextlib import contextmanager
 import errno
 import gzip
 import os
@@ -39,27 +38,20 @@ import shutil
 import socket
 import sys
 from tempfile import TemporaryDirectory
-from typing import Callable, cast, Generator, IO
+from typing import Callable, cast, IO
 from unittest import TestCase
 
 from grin import FileRecognizer, get_grin_arg_parser, get_grind_arg_parser, GZIP_MAGIC
+from grin.options import Options
+from grin.recognizer import get_recognizer
 from grin.types import DirEntry
+from tests._helpers import cd, IsolatedVCSEnvMixin
 
 # The fixture helpers open files for *writing* binary content, unlike grin's
 # read-oriented grin.types.Opener.
 WriteOpener = Callable[[str, str], IO[bytes]]
 
 GZIP_OPEN = cast(WriteOpener, gzip.open)
-
-
-@contextmanager
-def cd(newdir: str) -> Generator[None, None, None]:
-    prevdir = os.getcwd()
-    os.chdir(os.path.expanduser(newdir))
-    try:
-        yield
-    finally:
-        os.chdir(prevdir)
 
 
 class FilesTextCase(TestCase):
@@ -591,3 +583,62 @@ class DefaultSkipDirsTestCase(TestCase):
         for name in self.VCS_DIRS:
             with self.subTest(dir=name):
                 self.assertEqual(fr.recognize_directory(name, None), "skip")
+
+
+class RecursiveWalkRegressionTestCase(IsolatedVCSEnvMixin):
+    """Regression test for the walk recursion: descending into a subdirectory
+    must thread the relative base correctly (previously raised NameError).
+
+    Inherits env isolation because test_walk_with_ignore_recurses walks with
+    respect_ignore=True, which would otherwise read the developer's global git/hg
+    excludes."""
+
+    def test_deeply_nested_files_are_yielded(self) -> None:
+        with TemporaryDirectory() as root:
+            os.makedirs(os.path.join(root, "a", "b", "c"))
+            for rel in ["top.txt", "a/mid.txt", "a/b/deep.txt", "a/b/c/deepest.txt"]:
+                with open(os.path.join(root, rel), "w", encoding="utf-8") as fp:
+                    fp.write("content\n")
+            fr = FileRecognizer()
+            found = sorted(os.path.relpath(path, root) for path, _kind in fr.walk(root))
+            self.assertEqual(
+                found,
+                [os.path.join(*p.split("/")) for p in ["a/b/c/deepest.txt", "a/b/deep.txt", "a/mid.txt", "top.txt"]],
+            )
+
+    def test_walk_with_ignore_recurses(self) -> None:
+        # respect_ignore=True takes the IgnoreStack code path through recursion.
+        with TemporaryDirectory() as root:
+            os.makedirs(os.path.join(root, "pkg", "sub"))
+            for rel in ["pkg/a.txt", "pkg/sub/b.txt"]:
+                with open(os.path.join(root, rel), "w", encoding="utf-8") as fp:
+                    fp.write("content\n")
+            fr = FileRecognizer(respect_ignore=True)
+            found = sorted(os.path.relpath(path, root) for path, _kind in fr.walk(root))
+            self.assertEqual(found, [os.path.join("pkg", "a.txt"), os.path.join("pkg", "sub", "b.txt")])
+
+
+class GetRecognizerTestCase(TestCase):
+    """get_recognizer() builds a FileRecognizer from Options."""
+
+    def test_converts_comma_separated_strings_to_sets(self) -> None:
+        fr = get_recognizer(Options(skip_dirs="build,dist", skip_exts=".pyc,.so"))
+        self.assertEqual(fr.skip_dirs, {"build", "dist"})
+        self.assertIn(".pyc", fr.skip_exts)
+        self.assertIn(".so", fr.skip_exts)
+
+    def test_accepts_sets_directly(self) -> None:
+        fr = get_recognizer(Options(skip_dirs={"build"}, skip_exts={".pyc"}))
+        self.assertEqual(fr.skip_dirs, {"build"})
+
+    def test_skip_backup_files_adds_tilde_ext(self) -> None:
+        fr = get_recognizer(Options(skip_backup_files=True))
+        self.assertIn("~", fr.skip_exts)
+
+    def test_no_skip_backup_files_removes_tilde_ext(self) -> None:
+        fr = get_recognizer(Options(skip_exts={"~", ".pyc"}, skip_backup_files=False))
+        self.assertNotIn("~", fr.skip_exts)
+
+    def test_sniff_contents_flag_forwarded(self) -> None:
+        self.assertFalse(get_recognizer(Options(), sniff_contents=False).sniff_contents)
+        self.assertTrue(get_recognizer(Options(), sniff_contents=True).sniff_contents)
