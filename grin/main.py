@@ -264,7 +264,9 @@ class GrepText:
                 else:
                     fp_size = None
 
-        show_match = self.options.show_match
+        opts = self.options
+        show_match = opts.show_match
+        need_line_info = bool(opts.show_line_numbers or opts.show_emacs or opts.before_context or opts.after_context)
         block = self.read_block_with_context(None, fp, fp_size, encoding)
         while block.end > block.start:
             (block_line_count, block_context) = self.do_grep_block(block, line_count - block.before_count)
@@ -281,7 +283,7 @@ class GrepText:
                 break
 
             next_block = self.read_block_with_context(block, fp, fp_size, encoding)
-            if next_block.end > next_block.start:
+            if need_line_info and next_block.end > next_block.start:
                 if block_line_count is None:
                     # If the file contains N blocks, then in the best case we
                     # will need to compute line offsets for the first N-1 blocks.
@@ -292,7 +294,7 @@ class GrepText:
                 line_count += block_line_count
             block = next_block
 
-        if not show_match:
+        if not show_match or not need_line_info:
             return context
         return self.uniquify_context(context)
 
@@ -324,6 +326,37 @@ class GrepText:
             if self.regex_m.search(block.data, block.start, block.end) is not None:
                 return (None, [(0, MATCH, "", None)])
             return (None, [])
+
+        opts = self.options
+        if not (opts.show_line_numbers or opts.show_emacs or opts.before_context or opts.after_context):
+            # Line-text-only mode: no line numbers, no context.  Extract each
+            # matched line locally by finding the newlines around the match
+            # instead of building the whole block's line-offset table.  Several
+            # matches on one line collapse to a single entry (merging spans);
+            # lines never span blocks, so deduping within the block suffices.
+            # The line number is irrelevant here, so a placeholder 0 is used.
+            data = block.data
+            compute_spans = opts.use_color
+            results: BlockContextType = []
+            seen: dict[int, int] = {}
+            for match in self.regex_m.finditer(data, block.start, block.end):
+                ms = match.start()
+                line_start = data.rfind("\n", 0, ms) + 1
+                idx = seen.get(line_start)
+                if idx is not None:
+                    if compute_spans:
+                        old = results[idx]
+                        old_spans = old[3]
+                        assert old_spans is not None
+                        new_span = (ms - line_start, match.end() - line_start)
+                        results[idx] = (old[0], old[1], old[2], [*old_spans, new_span])
+                    continue
+                nl = data.find("\n", match.end())
+                line_end = len(data) if nl < 0 else nl + 1
+                spans = [(ms - line_start, match.end() - line_start)] if compute_spans else None
+                seen[line_start] = len(results)
+                results.append((0, MATCH, data[line_start:line_end], spans))
+            return (None, results)
 
         build_match_context = BuildMatchContext(
             block=block,
