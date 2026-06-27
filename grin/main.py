@@ -266,6 +266,8 @@ class GrepText:
 
         opts = self.options
         show_match = opts.show_match
+        # Line numbers/context need a line count carried across blocks (and the
+        # full per-match line bookkeeping); without them we can skip all of it.
         need_line_info = bool(opts.show_line_numbers or opts.show_emacs or opts.before_context or opts.after_context)
         block = self.read_block_with_context(None, fp, fp_size, encoding)
         while block.end > block.start:
@@ -294,7 +296,11 @@ class GrepText:
                 line_count += block_line_count
             block = next_block
 
-        if not show_match or not need_line_info:
+        # uniquify_context (sort + cross-line dedup) is only needed for the
+        # context path, which emits overlapping PRE/POST lines.  -l and the
+        # no-context path already return at most one entry per line, in order.
+        needs_uniquify = show_match and bool(opts.before_context or opts.after_context)
+        if not needs_uniquify:
             return context
         return self.uniquify_context(context)
 
@@ -328,35 +334,48 @@ class GrepText:
             return (None, [])
 
         opts = self.options
-        if not (opts.show_line_numbers or opts.show_emacs or opts.before_context or opts.after_context):
-            # Line-text-only mode: no line numbers, no context.  Extract each
-            # matched line locally by finding the newlines around the match
-            # instead of building the whole block's line-offset table.  Several
+        if not (opts.before_context or opts.after_context):
+            # No-context path: surrounding lines are never needed, so skip
+            # building the whole block's line-offset table.  Each matched line is
+            # extracted locally (find the newlines around the match), and several
             # matches on one line collapse to a single entry (merging spans);
             # lines never span blocks, so deduping within the block suffices.
-            # The line number is irrelevant here, so a placeholder 0 is used.
+            #
+            # When line numbers are shown, the line number is tracked with a
+            # newline cursor advanced from match to match (matches arrive in
+            # ascending order) instead of bisecting a full offsets array.  When
+            # they are not, a placeholder 0 is used.
             data = block.data
-            compute_spans = opts.use_color
+            numbered = opts.show_line_numbers or opts.show_emacs
             results: BlockContextType = []
             seen: dict[int, int] = {}
+            cursor_pos = 0
+            cursor_line = 0
             for match in self.regex_m.finditer(data, block.start, block.end):
                 ms = match.start()
                 line_start = data.rfind("\n", 0, ms) + 1
+                new_span = (ms - line_start, match.end() - line_start)
                 idx = seen.get(line_start)
                 if idx is not None:
-                    if compute_spans:
-                        old = results[idx]
-                        old_spans = old[3]
-                        assert old_spans is not None
-                        new_span = (ms - line_start, match.end() - line_start)
-                        results[idx] = (old[0], old[1], old[2], [*old_spans, new_span])
+                    # Another match on a line already recorded: merge the span so
+                    # every occurrence can be colored (matches the full path,
+                    # which always populates spans regardless of --color).
+                    old = results[idx]
+                    results[idx] = (old[0], old[1], old[2], [*(old[3] or []), new_span])
                     continue
+                if numbered:
+                    cursor_line += data.count("\n", cursor_pos, ms)
+                    cursor_pos = ms
+                    lineno = cursor_line + line_num_offset
+                else:
+                    lineno = 0
                 nl = data.find("\n", match.end())
                 line_end = len(data) if nl < 0 else nl + 1
-                spans = [(ms - line_start, match.end() - line_start)] if compute_spans else None
                 seen[line_start] = len(results)
-                results.append((0, MATCH, data[line_start:line_end], spans))
-            return (None, results)
+                results.append((lineno, MATCH, data[line_start:line_end], [new_span]))
+            # The next block needs this block's line count to offset its numbers.
+            block_line_count = data.count("\n", block.start, block.end) if numbered else None
+            return (block_line_count, results)
 
         build_match_context = BuildMatchContext(
             block=block,
@@ -384,11 +403,10 @@ class GrepText:
         context.sort()
         unique_context = []
         for _lineno, group in itertools.groupby(context, lambda ikl: ikl[0]):
+            entries = list(group)  # groupby never yields an empty group
             match_entry = None
             merged_spans: list[tuple[int, int]] = []
-            last_entry = None
-            for entry in group:
-                last_entry = entry
+            for entry in entries:
                 if entry[1] == MATCH:
                     # Always prefer a match over PRE/POST context on the same line.
                     if match_entry is None:
@@ -400,10 +418,8 @@ class GrepText:
                 unique_context.append((i, kind, line, merged_spans if merged_spans else None))
             else:
                 # No match, only PRE and/or POST lines. Use the last one, which
-                # should be a POST since we've sorted it that way.  (groupby never
-                # yields an empty group, so last_entry is always set here.)
-                assert last_entry is not None
-                unique_context.append(last_entry)
+                # should be a POST since we've sorted it that way.
+                unique_context.append(entries[-1])
 
         return unique_context
 
