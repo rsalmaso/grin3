@@ -75,19 +75,24 @@ class BuildMatchContext:
     line_count: LineCountType = None
 
     def _call(self, match: re.Match[str]) -> BlockContextType:
-        match_line_num: int = bisect.bisect(cast(list[int], self.line_offsets), match.start() + self.block.start) - 1
+        offsets = cast(list[int], self.line_offsets)
+        abs_start = match.start() + self.block.start
+        match_line_num: int = bisect.bisect(offsets, abs_start) - 1
         before_count: int = min(self.before, match_line_num)
-        after_count: int = min(self.after, (len(cast(list[int], self.line_offsets)) - 1) - match_line_num - 1)
-        match_line: str = self.block.data[
-            cast(list[int], self.line_offsets)[match_line_num] : cast(list[int], self.line_offsets)[match_line_num + 1]
-        ]
-        spans = [m.span() for m in self.regex.finditer(match_line)]
+        after_count: int = min(self.after, (len(offsets) - 1) - match_line_num - 1)
+        line_start = offsets[match_line_num]
+        match_line: str = self.block.data[line_start : offsets[match_line_num + 1]]
+        # The span of this match within its line.  We already have the match
+        # object, so derive the span directly instead of re-scanning the line
+        # with the regex.  A line may contain several matches; each produces its
+        # own MATCH entry here and uniquify_context() merges their spans.
+        spans: list[tuple[int, int]] | None = [(abs_start - line_start, match.end() + self.block.start - line_start)]
 
         before_ctx: BlockContextType = [
             (
                 i + self.line_num_offset,
                 PRE,
-                self.block.data[cast(list[int], self.line_offsets)[i] : cast(list[int], self.line_offsets)[i + 1]],
+                self.block.data[offsets[i] : offsets[i + 1]],
                 None,
             )
             for i in range(match_line_num - before_count, match_line_num)
@@ -96,7 +101,7 @@ class BuildMatchContext:
             (
                 i + self.line_num_offset,
                 POST,
-                self.block.data[cast(list[int], self.line_offsets)[i] : cast(list[int], self.line_offsets)[i + 1]],
+                self.block.data[offsets[i] : offsets[i + 1]],
                 None,
             )
             for i in range(match_line_num + 1, match_line_num + after_count + 1)
@@ -314,19 +319,35 @@ class GrepText:
         return (build_match_context.line_count, build_match_context.block_context)
 
     def uniquify_context(self, context: BlockContextType) -> BlockContextType:
-        """Remove duplicate lines from the list of context lines."""
+        """Remove duplicate lines from the list of context lines.
+
+        A line may produce several MATCH entries (one per match on it); their
+        spans are merged into a single MATCH entry so every occurrence can be
+        colored.
+        """
         context.sort()
         unique_context = []
-        for group in itertools.groupby(context, lambda ikl: ikl[0]):
-            for i, kind, line, matches in group[1]:
-                if kind == MATCH:
-                    # Always use a match.
-                    unique_context.append((i, kind, line, matches))
-                    break
+        for _lineno, group in itertools.groupby(context, lambda ikl: ikl[0]):
+            match_entry = None
+            merged_spans: list[tuple[int, int]] = []
+            last_entry = None
+            for entry in group:
+                last_entry = entry
+                if entry[1] == MATCH:
+                    # Always prefer a match over PRE/POST context on the same line.
+                    if match_entry is None:
+                        match_entry = entry
+                    if entry[3]:
+                        merged_spans.extend(entry[3])
+            if match_entry is not None:
+                i, kind, line, _spans = match_entry
+                unique_context.append((i, kind, line, merged_spans if merged_spans else None))
             else:
                 # No match, only PRE and/or POST lines. Use the last one, which
-                # should be a POST since we've sorted it that way.
-                unique_context.append((i, kind, line, matches))
+                # should be a POST since we've sorted it that way.  (groupby never
+                # yields an empty group, so last_entry is always set here.)
+                assert last_entry is not None
+                unique_context.append(last_entry)
 
         return unique_context
 
@@ -369,15 +390,17 @@ class GrepText:
             for i, kind, line, spans in context_lines:
                 if self.options.use_color and kind == MATCH and spans is not None and "searchterm" in STYLES:
                     style = STYLES["searchterm"]
-                    orig_line = line[:]
-                    total_offset = 0
+                    # Build the colorized line in a single left-to-right pass:
+                    # interleave the unmatched chunks with the colored matches and
+                    # join once, instead of rebuilding the whole line per span.
+                    parts = []
+                    prev = 0
                     for start, end in spans:
-                        old_substring = orig_line[start:end]
-                        start += total_offset
-                        end += total_offset
-                        color_substring = style.apply(old_substring)
-                        line = line[:start] + color_substring + line[end:]
-                        total_offset += len(color_substring) - len(old_substring)
+                        parts.append(line[prev:start])
+                        parts.append(style.apply(line[start:end]))
+                        prev = end
+                    parts.append(line[prev:])
+                    line = "".join(parts)
 
                 ns = dict(
                     lineno=i + 1,

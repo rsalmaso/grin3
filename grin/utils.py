@@ -76,23 +76,28 @@ def get_line_offsets(block: DataBlock) -> tuple[list[int], int]:
     """
     # Note: this implementation based on string.find() benchmarks about twice as
     # fast as a list comprehension using re.finditer().
-    line_offsets = [0]
-    line_count = 0  # Count of lines inside range [block.start, block.end) *only*
     s = block.data
+    line_offsets = [0]
+    # Bind the hot methods to locals and track the scan position directly instead
+    # of re-reading line_offsets[-1] on every iteration.
+    find = s.find
+    append = line_offsets.append
+    pos = 0
     while True:
-        next_newline = s.find("\n", line_offsets[-1])
+        next_newline = find("\n", pos)
         if next_newline < 0:
             # Tack on a final "line start" corresponding to EOF, if not done already.
             # This makes it possible to determine the length of each line by computing
             # a difference between successive elements.
-            if line_offsets[-1] < len(s):
-                line_offsets.append(len(s))
-            return (line_offsets, line_count)
-        else:
-            line_offsets.append(next_newline + 1)
-            # Keep track of the count of lines within the "current block"
-            if next_newline >= block.start and next_newline < block.end:
-                line_count += 1
+            if pos < len(s):
+                append(len(s))
+            break
+        pos = next_newline + 1
+        append(pos)
+    # Count of newlines inside [block.start, block.end) -- one C-level pass instead
+    # of a per-iteration range check in the loop above.
+    line_count = s.count("\n", block.start, block.end)
+    return (line_offsets, line_count)
 
 
 def get_regex(options: Options) -> re.Pattern[str]:
