@@ -76,7 +76,9 @@ class BuildMatchContext:
 
     def _call(self, match: re.Match[str]) -> BlockContextType:
         offsets = cast(list[int], self.line_offsets)
-        abs_start = match.start() + self.block.start
+        # match offsets are absolute into block.data (finditer is called with
+        # pos/endpos, not on a slice).
+        abs_start = match.start()
         match_line_num: int = bisect.bisect(offsets, abs_start) - 1
         before_count: int = min(self.before, match_line_num)
         after_count: int = min(self.after, (len(offsets) - 1) - match_line_num - 1)
@@ -86,7 +88,7 @@ class BuildMatchContext:
         # object, so derive the span directly instead of re-scanning the line
         # with the regex.  A line may contain several matches; each produces its
         # own MATCH entry here and uniquify_context() merges their spans.
-        spans: list[tuple[int, int]] | None = [(abs_start - line_start, match.end() + self.block.start - line_start)]
+        spans: list[tuple[int, int]] | None = [(abs_start - line_start, match.end() - line_start)]
 
         before_ctx: BlockContextType = [
             (
@@ -312,8 +314,10 @@ class GrepText:
             regex=self.regex,
         )
 
-        # Using re.MULTILINE here, so ^ and $ will work as expected.
-        for match in self.regex_m.finditer(block.data[block.start : block.end]):
+        # Using re.MULTILINE here, so ^ and $ will work as expected.  Pass
+        # pos/endpos instead of slicing block.data to avoid copying the (up to
+        # 16 MB) current region; match offsets are then absolute into block.data.
+        for match in self.regex_m.finditer(block.data, block.start, block.end):
             build_match_context(match)
 
         return (build_match_context.line_count, build_match_context.block_context)
