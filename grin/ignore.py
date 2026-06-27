@@ -60,7 +60,7 @@ import re
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from pathspec.pattern import Pattern
+    from pathspec import GitIgnoreSpec
 
 __all__ = ["IgnoreStack"]
 
@@ -71,44 +71,67 @@ GIT_DIR = ".git"
 HG_DIR = ".hg"
 
 
+def _relative(base: str, rel: str) -> str | None:
+    """Return ``rel`` made relative to ``base``, or None if not under it."""
+    if not base:
+        return rel
+    prefix = base + "/"
+    if rel.startswith(prefix):
+        return rel[len(prefix) :]
+    return None
+
+
 @dataclass
-class _Rule:
-    """A single ignore rule, relative to ``base`` (a path relative to the search root)."""
+class _GitignoreMatcher:
+    """One gitignore-syntax source (a single file/origin), relative to ``base``.
+
+    Matching is delegated to pathspec's ``GitIgnoreSpec`` so the whole source is
+    evaluated in one batched pass (and accelerated by the re2/hyperscan backend
+    when installed). :meth:`match` returns True (ignore), False (re-included by a
+    ``!`` negation) or None (no pattern here matched -- defer to lower precedence).
+    """
 
     base: str
-    include: bool  # True = ignore, False = negation (re-include)
-    pattern: Pattern | None = None  # gitignore/glob rule (pathspec)
-    regex: re.Pattern[str] | None = None  # .hgignore regexp rule
+    spec: GitIgnoreSpec
 
-    def _relative(self, rel: str) -> str | None:
-        """Return ``rel`` made relative to this rule's base, or None if not under it."""
-        if not self.base:
-            return rel
-        prefix = self.base + "/"
-        if rel.startswith(prefix):
-            return rel[len(prefix) :]
+    def match(self, rel: str, is_dir: bool) -> bool | None:
+        sub = _relative(self.base, rel)
+        if not sub:
+            return None
+        # A trailing slash lets directory-only patterns ("build/") match a dir.
+        # include is True (ignore), False (negated) or None (no pattern matched).
+        verdict: bool | None = self.spec.check_file(sub + "/" if is_dir else sub).include
+        return verdict
+
+
+@dataclass
+class _RegexMatcher:
+    """One Mercurial .hgignore regexp source. hg has no negation, so :meth:`match`
+    returns True (ignore) or None (no match)."""
+
+    base: str
+    regexes: list[re.Pattern[str]]
+
+    def match(self, rel: str, is_dir: bool) -> bool | None:
+        sub = _relative(self.base, rel)
+        if not sub:
+            return None
+        for regex in self.regexes:
+            if regex.search(sub) is not None:
+                return True
         return None
 
-    def matches(self, rel: str, is_dir: bool) -> bool:
-        sub = self._relative(rel)
-        if not sub:
-            return False
-        if self.pattern is not None:
-            if self.pattern.match_file(sub):
-                return True
-            # Directory-only patterns ("build/") match only with a trailing slash.
-            return is_dir and bool(self.pattern.match_file(sub + "/"))
-        if self.regex is not None:
-            return self.regex.search(sub) is not None
-        return False
+
+_Matcher = _GitignoreMatcher | _RegexMatcher
 
 
-def _gitignore_rules(lines: list[str], base: str) -> list[_Rule]:
+def _gitignore_matcher(lines: list[str], base: str) -> _GitignoreMatcher | None:
+    """Build a matcher for one gitignore-syntax source, or None if it has no
+    actionable patterns (blank/comment-only file)."""
     from pathspec import GitIgnoreSpec
 
-    rules: list[_Rule] = []
     try:
-        patterns = GitIgnoreSpec.from_lines(lines).patterns
+        spec = GitIgnoreSpec.from_lines(lines)
     except ValueError:
         # A single malformed line (e.g. a lone "!") makes pathspec reject the
         # whole file; git skips bad patterns, so compile line-by-line and drop
@@ -119,11 +142,11 @@ def _gitignore_rules(lines: list[str], base: str) -> list[_Rule]:
                 patterns.extend(GitIgnoreSpec.from_lines([line]).patterns)
             except ValueError:
                 continue
-    for pattern in patterns:
-        # include is None for blank lines and comments.
-        if pattern.include is not None:
-            rules.append(_Rule(base=base, include=pattern.include, pattern=pattern))
-    return rules
+        spec = GitIgnoreSpec(patterns)
+    # include is None for blank lines and comments; skip sources with none useful.
+    if not any(pattern.include is not None for pattern in spec.patterns):
+        return None
+    return _GitignoreMatcher(base, spec)
 
 
 def _read_lines(path: str) -> list[str] | None:
@@ -134,20 +157,27 @@ def _read_lines(path: str) -> list[str] | None:
         return None
 
 
-def load_dir_rules(dirpath: str, base: str, names: frozenset[str]) -> list[_Rule]:
-    """Load .gitignore then .ignore rules from ``dirpath`` (relative to ``base``)."""
-    rules: list[_Rule] = []
+def load_dir_rules(dirpath: str, base: str, names: frozenset[str]) -> list[_Matcher]:
+    """Load .gitignore then .ignore matchers from ``dirpath`` (relative to ``base``)."""
+    matchers: list[_Matcher] = []
     for name in GITIGNORE_FILES:
         if name in names:
             lines = _read_lines(os.path.join(dirpath, name))
             if lines is not None:
-                rules.extend(_gitignore_rules(lines, base))
-    return rules
+                matcher = _gitignore_matcher(lines, base)
+                if matcher is not None:
+                    matchers.append(matcher)
+    return matchers
 
 
-def _hgignore_rules(lines: list[str], base: str) -> list[_Rule]:
-    """Parse Mercurial .hgignore-syntax ``lines`` into rules relative to ``base``."""
-    rules: list[_Rule] = []
+def _hgignore_matchers(lines: list[str], base: str) -> list[_Matcher]:
+    """Parse Mercurial .hgignore-syntax ``lines`` into matchers relative to ``base``.
+
+    Returns the regexp rules (as one regex matcher) followed by the glob rules
+    (as one gitignore matcher), preserving the original rule precedence order.
+    """
+    matchers: list[_Matcher] = []
+    regexes: list[re.Pattern[str]] = []
     glob_lines: list[str] = []
     syntax = "regexp"  # Mercurial's default
     for line in lines:
@@ -162,39 +192,47 @@ def _hgignore_rules(lines: list[str], base: str) -> list[_Rule]:
             glob_lines.append(stripped)
         else:
             try:
-                rules.append(_Rule(base=base, include=True, regex=re.compile(stripped)))
+                regexes.append(re.compile(stripped))
             except re.error:
                 continue
+    if regexes:
+        matchers.append(_RegexMatcher(base, regexes))
     # hg glob patterns are rooted at the repo; approximate with gitwildmatch.
-    rules.extend(_gitignore_rules(glob_lines, base))
-    return rules
+    if glob_lines:
+        matcher = _gitignore_matcher(glob_lines, base)
+        if matcher is not None:
+            matchers.append(matcher)
+    return matchers
 
 
-def load_hgignore(path: str, base: str = "") -> list[_Rule]:
-    """Parse a Mercurial .hgignore file into rules relative to ``base``."""
+def load_hgignore(path: str, base: str = "") -> list[_Matcher]:
+    """Parse a Mercurial .hgignore file into matchers relative to ``base``."""
     lines = _read_lines(path)
-    return _hgignore_rules(lines, base) if lines is not None else []
+    return _hgignore_matchers(lines, base) if lines is not None else []
 
 
-def load_git_exclude(dirpath: str, base: str, names: frozenset[str]) -> list[_Rule]:
+def load_git_exclude(dirpath: str, base: str, names: frozenset[str]) -> list[_Matcher]:
     """Load ``dirpath/.git/info/exclude`` when ``dirpath`` is a git repo root."""
     if GIT_DIR not in names:
         return []
     lines = _read_lines(os.path.join(dirpath, GIT_DIR, "info", "exclude"))
-    return _gitignore_rules(lines, base) if lines is not None else []
+    if lines is None:
+        return []
+    matcher = _gitignore_matcher(lines, base)
+    return [matcher] if matcher is not None else []
 
 
-def load_hg_repo_excludes(dirpath: str, base: str, names: frozenset[str]) -> list[_Rule]:
+def load_hg_repo_excludes(dirpath: str, base: str, names: frozenset[str]) -> list[_Matcher]:
     """Load the ignore files named in ``dirpath/.hg/hgrc`` (hg repo-local config)."""
     if HG_DIR not in names:
         return []
-    rules: list[_Rule] = []
+    matchers: list[_Matcher] = []
     for path in _hg_ignore_paths(os.path.join(dirpath, HG_DIR, "hgrc")):
         path = os.path.expanduser(path)
         if not os.path.isabs(path):
             path = os.path.join(dirpath, path)
-        rules.extend(load_hgignore(path, base))
-    return rules
+        matchers.extend(load_hgignore(path, base))
+    return matchers
 
 
 # --- user/XDG VCS config (read once, lowest precedence, applied tree-wide) ---
@@ -235,7 +273,7 @@ def _config_paths(env_var: str, xdg_parts: tuple[str, ...], home_name: str) -> l
     return [os.path.join(xdg, *xdg_parts), os.path.join(home, home_name)]
 
 
-def load_git_global_excludes() -> list[_Rule]:
+def load_git_global_excludes() -> list[_Matcher]:
     """Load patterns from git's ``core.excludesFile`` (or its XDG default)."""
     excludes: str | None = None
     for cfg in _config_paths("GIT_CONFIG_GLOBAL", ("git", "config"), ".gitconfig"):
@@ -247,7 +285,10 @@ def load_git_global_excludes() -> list[_Rule]:
         xdg = os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config")
         excludes = os.path.join(xdg, "git", "ignore")
     lines = _read_lines(os.path.expanduser(excludes))
-    return _gitignore_rules(lines, "") if lines is not None else []
+    if lines is None:
+        return []
+    matcher = _gitignore_matcher(lines, "")
+    return [matcher] if matcher is not None else []
 
 
 def _hg_ignore_paths(cfg_path: str) -> list[str]:
@@ -259,29 +300,29 @@ def _hg_ignore_paths(cfg_path: str) -> list[str]:
     return paths
 
 
-def load_hg_global_excludes() -> list[_Rule]:
+def load_hg_global_excludes() -> list[_Matcher]:
     """Load the ignore files named by ``[ui] ignore`` in the user/XDG hg config."""
-    rules: list[_Rule] = []
+    matchers: list[_Matcher] = []
     for cfg in _config_paths("HGRCPATH", ("hg", "hgrc"), ".hgrc"):
         for path in _hg_ignore_paths(cfg):
             lines = _read_lines(os.path.expanduser(path))
             if lines is not None:
-                rules.extend(_hgignore_rules(lines, ""))
-    return rules
+                matchers.extend(_hgignore_matchers(lines, ""))
+    return matchers
 
 
 @dataclass
 class IgnoreStack:
-    """Accumulated ignore rules from a search root down to the current directory.
+    """Accumulated ignore matchers from a search root down to the current directory.
 
-    Immutable: :meth:`push` returns a new stack. Rules are stored in order
-    (root first, deeper directories later) and evaluated with git precedence:
-    the last matching rule wins, so a deeper or later ``!`` negation re-includes.
-    User-global excludes sit at the bottom; per-repo and in-tree rules added
-    while walking override them.
+    Immutable: :meth:`push` returns a new stack. Matchers are stored in order
+    (root first, deeper directories later) and evaluated with git precedence: the
+    last matcher with a definite verdict wins, so a deeper or later ``!`` negation
+    re-includes. User-global excludes sit at the bottom; per-repo and in-tree
+    sources added while walking override them.
     """
 
-    rules: tuple[_Rule, ...] = ()
+    matchers: tuple[_Matcher, ...] = ()
 
     @classmethod
     def for_root(cls, root: str) -> "IgnoreStack":
@@ -292,19 +333,20 @@ class IgnoreStack:
     def push(self, dirpath: str, base: str, names: frozenset[str]) -> "IgnoreStack":
         # Lower precedence first: per-repo excludes, then in-tree ignore files,
         # so an in-tree .gitignore/.ignore overrides a per-repo exclude here.
-        new_rules: list[_Rule] = []
-        new_rules += load_git_exclude(dirpath, base, names)
-        new_rules += load_hg_repo_excludes(dirpath, base, names)
+        new_matchers: list[_Matcher] = []
+        new_matchers += load_git_exclude(dirpath, base, names)
+        new_matchers += load_hg_repo_excludes(dirpath, base, names)
         if HGIGNORE_FILE in names:
-            new_rules += load_hgignore(os.path.join(dirpath, HGIGNORE_FILE), base)
-        new_rules += load_dir_rules(dirpath, base, names)
-        if not new_rules:
+            new_matchers += load_hgignore(os.path.join(dirpath, HGIGNORE_FILE), base)
+        new_matchers += load_dir_rules(dirpath, base, names)
+        if not new_matchers:
             return self
-        return IgnoreStack(self.rules + tuple(new_rules))
+        return IgnoreStack(self.matchers + tuple(new_matchers))
 
     def match(self, rel: str, is_dir: bool) -> bool:
         ignored = False
-        for rule in self.rules:
-            if rule.matches(rel, is_dir):
-                ignored = rule.include
+        for matcher in self.matchers:
+            verdict = matcher.match(rel, is_dir)
+            if verdict is not None:
+                ignored = verdict
         return ignored
