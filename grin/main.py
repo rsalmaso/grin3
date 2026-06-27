@@ -264,10 +264,19 @@ class GrepText:
                 else:
                     fp_size = None
 
+        show_match = self.options.show_match
         block = self.read_block_with_context(None, fp, fp_size, encoding)
         while block.end > block.start:
             (block_line_count, block_context) = self.do_grep_block(block, line_count - block.before_count)
             context += block_context
+            if not show_match:
+                # Files-with-matches mode: a single match anywhere is enough, and
+                # line numbering is irrelevant, so stop on the first hit and skip
+                # the per-block line-count bookkeeping below.
+                if context or block.is_last:
+                    break
+                block = self.read_block_with_context(block, fp, fp_size, encoding)
+                continue
             if block.is_last:
                 break
 
@@ -283,8 +292,9 @@ class GrepText:
                 line_count += block_line_count
             block = next_block
 
-        unique_context = self.uniquify_context(context)
-        return unique_context
+        if not show_match:
+            return context
+        return self.uniquify_context(context)
 
     def do_grep_block(self, block: DataBlock, line_num_offset: int) -> tuple[int | None, BlockContextType]:
         """Grep a single block of file content.
@@ -306,6 +316,15 @@ class GrepText:
         **spans** is a list of (start,end) positions of substrings that matched
         the pattern.
         """
+        # Files-with-matches mode (-l) only needs to know whether the block
+        # contains a match, not where.  Stop at the first one and skip the line
+        # offsets and per-match context entirely; the returned marker just tells
+        # report() there is something to report.
+        if not self.options.show_match:
+            if self.regex_m.search(block.data, block.start, block.end) is not None:
+                return (None, [(0, MATCH, "", None)])
+            return (None, [])
+
         build_match_context = BuildMatchContext(
             block=block,
             before=self.options.before_context,
