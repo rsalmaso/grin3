@@ -34,7 +34,6 @@ free-threaded build (``Py_GIL_DISABLED``) there is no GIL, so threads are used
 """
 
 from collections.abc import Iterable, Iterator
-from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 import functools
 import os
 import sysconfig
@@ -93,9 +92,13 @@ def parallel_grep(grep_text: GrepText, options: Options, filenames: Iterable[str
     # ~16 chunks per worker balances load while amortizing dispatch overhead.
     chunksize = max(1, len(files) // (workers * 16))
     if GIL_DISABLED:
+        from concurrent.futures import ThreadPoolExecutor
+
         grep_one = functools.partial(grep_text.grep_path, encoding=options.encoding)
         with ThreadPoolExecutor(max_workers=workers) as thread_pool:
             yield from thread_pool.map(grep_one, files, chunksize=chunksize)
     else:
+        from concurrent.futures import ProcessPoolExecutor
+
         with ProcessPoolExecutor(max_workers=workers, initializer=_init_worker, initargs=(options,)) as process_pool:
             yield from process_pool.map(_grep_in_worker, files, chunksize=chunksize)

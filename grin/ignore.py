@@ -51,13 +51,16 @@ relative to the root and cannot express ``..``), so a repo's per-repo excludes
 apply only when its root is at or below where the search starts.
 """
 
+from __future__ import annotations
+
 from collections.abc import Iterator
 from dataclasses import dataclass
 import os
 import re
+from typing import TYPE_CHECKING
 
-from pathspec import GitIgnoreSpec
-from pathspec.pattern import Pattern
+if TYPE_CHECKING:
+    from pathspec.pattern import Pattern
 
 __all__ = ["IgnoreStack"]
 
@@ -101,6 +104,8 @@ class _Rule:
 
 
 def _gitignore_rules(lines: list[str], base: str) -> list[_Rule]:
+    from pathspec import GitIgnoreSpec
+
     rules: list[_Rule] = []
     try:
         patterns = GitIgnoreSpec.from_lines(lines).patterns
