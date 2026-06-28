@@ -1,5 +1,4 @@
 .tox/
-.vagrant/
 build/
 dist/
 grin3.egg-info/
@@ -7,9 +6,12 @@ pip-wheel-metadata/
 .venv/
 .idea/
 __pycache__
+.mypy_cache
 *~
 *-
 *.swp
 *.bak
 *.pyc
 *.orig
+.coverage
+.coverage.*

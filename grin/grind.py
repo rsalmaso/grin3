@@ -26,18 +26,26 @@
 # SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 import argparse
+from dataclasses import dataclass, field
 import fnmatch
 import os
 import shlex
 import sys
 
+from .options import Options
 from .recognizer import get_recognizer
 from .utils import deprecate_option
 
 __all__ = ["get_grind_arg_parser"]
 
 
-def get_grind_arg_parser(parser=None):
+@dataclass
+class GrindOptions(Options):
+    dirs: list[str] = field(default_factory=list)
+    glob: str = "*"
+
+
+def get_grind_arg_parser(parser: argparse.ArgumentParser | None = None) -> argparse.ArgumentParser:
     """Create the command-line parser for the find-like companion program."""
     from . import __version__
 
@@ -99,7 +107,7 @@ def get_grind_arg_parser(parser=None):
     parser.add_argument(
         "-d",
         "--skip-dirs",
-        default="CVS,RCS,.svn,.hg,.bzr,build,dist,target,node_modules",
+        default="CVS,RCS,SCCS,.svn,.hg,.bzr,.git,.jj,.sl,.pijul,_darcs,build,dist,target,node_modules",
         help="comma-separated list of directory names to skip [default=%(default)r]",
     )
     parser.add_argument(
@@ -145,6 +153,13 @@ def get_grind_arg_parser(parser=None):
     )
     parser.add_argument("--dirs", nargs="+", default=["."], help="the directories to start from")
     parser.add_argument("--sys-path", action="store_true", help="search the directories on sys.path")
+    parser.add_argument(
+        "--no-ignore",
+        action="store_false",
+        dest="respect_ignore_files",
+        default=True,
+        help="do not honor .gitignore/.ignore/.hgignore files",
+    )
 
     parser.add_argument(
         "glob",
@@ -159,35 +174,51 @@ def get_grind_arg_parser(parser=None):
     return parser
 
 
-def print_null(filename):
+def print_null(filename: str) -> None:
     # Note that the final filename will have a trailing NUL, just like
     # "find -print0" does.
     sys.stdout.write(filename)
     sys.stdout.write("\0")
 
 
-def main(argv=None):
+def get_grind_config(argv: list[str] | None = None) -> GrindOptions:
+    if argv is None:
+        # Look at the GRIND_ARGS environment variable for more arguments.
+        env_args = shlex.split(os.getenv("GRIND_ARGS", ""))
+        argv = [sys.argv[0]] + env_args + sys.argv[1:]
+    parser = get_grind_arg_parser()
+    args = parser.parse_args(argv[1:])
+    dirs = list(args.dirs)
+    if args.sys_path:
+        dirs.extend(sys.path)
+    options = GrindOptions(
+        dirs=dirs,
+        glob=args.glob,
+        null_separated=args.null_separated,
+        sys_path=args.sys_path,
+        respect_ignore_files=args.respect_ignore_files,
+        skip_hidden_dirs=args.skip_hidden_dirs,
+        skip_hidden_files=args.skip_hidden_files,
+        skip_backup_files=args.skip_backup_files,
+        skip_dirs=set([x for x in args.skip_dirs.split(",") if x]),
+        skip_exts=set([x for x in args.skip_exts.split(",") if x]),
+        skip_symlink_files=not args.follow_symlinks,
+        skip_symlink_dirs=not args.follow_symlinks,
+    )
+    return options
+
+
+def main(argv: list[str] | None = None) -> None:
     try:
-        if argv is None:
-            # Look at the GRIND_ARGS environment variable for more arguments.
-            env_args = shlex.split(os.getenv("GRIND_ARGS", ""))
-            argv = [sys.argv[0]] + env_args + sys.argv[1:]
-        parser = get_grind_arg_parser()
-        args = parser.parse_args(argv[1:])
-
+        options = get_grind_config(argv)
         # Define the output function.
-        if args.null_separated:
-            output = print_null
-        else:
-            output = print
-
-        if args.sys_path:
-            args.dirs.extend(sys.path)
-
-        fr = get_recognizer(args)
-        for dir in args.dirs:
-            for filename, k in fr.walk(dir):
-                if fnmatch.fnmatch(os.path.basename(filename), args.glob):
+        output = print_null if options.null_separated else print
+        # grind lists every file (text/binary/gzip) and ignores the kind, so
+        # there is no need to open files to classify their contents.
+        fr = get_recognizer(options, sniff_contents=False)
+        for dir in options.dirs:
+            for filename, _ in fr.walk(dir):
+                if fnmatch.fnmatch(os.path.basename(filename), options.glob):
                     output(filename)
     except KeyboardInterrupt:
         raise SystemExit(0)

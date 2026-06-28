@@ -29,6 +29,9 @@ import argparse
 import re
 import sys
 
+from .datablock import DataBlock
+from .options import Options
+
 __all__ = ["get_line_offsets", "get_regex", "is_binary_string", "to_str"]
 
 
@@ -37,11 +40,11 @@ TEXTCHARS = bytes([7, 8, 9, 10, 12, 13, 27] + list(range(0x20, 0x100)))
 ALLBYTES = bytes(range(256))
 
 
-def deprecate_option(msg):
+def deprecate_option(msg: str) -> str:
     return msg if "--help-verbose" in sys.argv else argparse.SUPPRESS
 
 
-def to_str(s, encoding="utf8"):
+def to_str(s: str | bytes, encoding: str = "utf8") -> str:
     if isinstance(s, str):
         return s
     try:
@@ -50,22 +53,22 @@ def to_str(s, encoding="utf8"):
         return s.decode("latin1")
 
 
-def is_binary_string(bytes):
+def is_binary_string(data: bytes) -> bool:
     """Determine if a string is classified as binary rather than text.
 
     Parameters
     ----------
-    bytes : str
+    data : bytes
 
     Returns
     -------
     is_binary : bool
     """
-    nontext = bytes.translate(ALLBYTES, TEXTCHARS)
+    nontext = data.translate(ALLBYTES, TEXTCHARS)
     return bool(nontext)
 
 
-def get_line_offsets(block):
+def get_line_offsets(block: DataBlock) -> tuple[list[int], int]:
     """Compute the list of offsets in DataBlock 'block' which correspond to
     the beginnings of new lines.
 
@@ -73,32 +76,37 @@ def get_line_offsets(block):
     """
     # Note: this implementation based on string.find() benchmarks about twice as
     # fast as a list comprehension using re.finditer().
-    line_offsets = [0]
-    line_count = 0  # Count of lines inside range [block.start, block.end) *only*
     s = block.data
+    line_offsets = [0]
+    # Bind the hot methods to locals and track the scan position directly instead
+    # of re-reading line_offsets[-1] on every iteration.
+    find = s.find
+    append = line_offsets.append
+    pos = 0
     while True:
-        next_newline = s.find("\n", line_offsets[-1])
+        next_newline = find("\n", pos)
         if next_newline < 0:
             # Tack on a final "line start" corresponding to EOF, if not done already.
             # This makes it possible to determine the length of each line by computing
             # a difference between successive elements.
-            if line_offsets[-1] < len(s):
-                line_offsets.append(len(s))
-            return (line_offsets, line_count)
-        else:
-            line_offsets.append(next_newline + 1)
-            # Keep track of the count of lines within the "current block"
-            if next_newline >= block.start and next_newline < block.end:
-                line_count += 1
+            if pos < len(s):
+                append(len(s))
+            break
+        pos = next_newline + 1
+        append(pos)
+    # Count of newlines inside [block.start, block.end) -- one C-level pass instead
+    # of a per-iteration range check in the loop above.
+    line_count = s.count("\n", block.start, block.end)
+    return (line_offsets, line_count)
 
 
-def get_regex(args):
+def get_regex(options: Options) -> re.Pattern[str]:
     """Get the compiled regex object to search with."""
     # Combine all of the flags.
     flags = 0
-    for flag in args.re_flags:
+    for flag in options.re_flags:
         flags |= flag
-    pattern = re.escape(args.regex) if args.fixed_string else args.regex
-    if args.word_regexp:
+    pattern = re.escape(options.regex) if options.fixed_string else options.regex
+    if options.word_regexp:
         pattern = r"\b" + pattern + r"\b"
     return re.compile(pattern, flags)

@@ -26,11 +26,32 @@
 # SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 import gzip
+from io import BytesIO, StringIO
+import os
 import re
-from io import BytesIO
-from unittest import TestCase
+from tempfile import TemporaryDirectory
+from unittest import mock, TestCase
 
 import grin
+import grin.main
+from grin.main import BlockContextType
+
+
+def make_regex(
+    regex: str,
+    *,
+    re_flags: list[re.RegexFlag] | None = None,
+    fixed_string: bool = False,
+    word_regexp: bool = False,
+) -> re.Pattern[str]:
+    options = grin.Options(
+        regex=regex,
+        re_flags=re_flags if re_flags is not None else [],
+        fixed_string=fixed_string,
+        word_regexp=word_regexp,
+    )
+    return grin.utils.get_regex(options)
+
 
 all_foo = b"""foo
 foo
@@ -174,7 +195,7 @@ gzip_text_compressed_trailing_garbage = gzip_text_compressed + b"\narborist\ncom
 
 
 class GrepTestCase(TestCase):
-    def test_non_ascii(self):
+    def test_non_ascii(self) -> None:
         non_ascii = grin.GrepText(re.compile("é"))
         self.assertEqual(
             non_ascii.do_grep(BytesIO(utf_8_foo), encoding="utf8"),
@@ -193,7 +214,7 @@ class GrepTestCase(TestCase):
             [(0, 0, "Rémy\n", [(1, 2)])],
         )
 
-    def test_basic_defaults(self):
+    def test_basic_defaults(self) -> None:
         # Test the basic defaults, no context.
         gt_default = grin.GrepText(re.compile("foo"))
         self.assertEqual(
@@ -221,7 +242,7 @@ class GrepTestCase(TestCase):
             [(2, 0, "barfoobar\n", [(3, 6)])],
         )
 
-    def test_symmetric_one_line_context(self):
+    def test_symmetric_one_line_context(self) -> None:
         # Symmetric 1-line context.
 
         gt_context_1 = grin.GrepText(re.compile("foo"), options=grin.Options(before_context=1, after_context=1))
@@ -276,7 +297,7 @@ class GrepTestCase(TestCase):
             [(1, -1, "bar\n", None), (2, 0, "barfoobar\n", [(3, 6)]), (3, 1, "bar\n", None)],
         )
 
-    def test_symmetric_two_line_context(self):
+    def test_symmetric_two_line_context(self) -> None:
         # Symmetric 2-line context.
 
         gt_context_2 = grin.GrepText(re.compile("foo"), options=grin.Options(before_context=2, after_context=2))
@@ -340,7 +361,7 @@ class GrepTestCase(TestCase):
             ],
         )
 
-    def test_one_line_before_no_lines_after(self):
+    def test_one_line_before_no_lines_after(self) -> None:
         # 1 line of before-context, no lines after.
 
         gt_before_context_1 = grin.GrepText(re.compile("foo"), options=grin.Options(before_context=1, after_context=0))
@@ -381,7 +402,7 @@ class GrepTestCase(TestCase):
             [(1, -1, "bar\n", None), (2, 0, "barfoobar\n", [(3, 6)])],
         )
 
-    def test_one_line_after_context_no_lines_before(self):
+    def test_one_line_after_context_no_lines_before(self) -> None:
         # 1 line of after-context, no lines before.
 
         gt_after_context_1 = grin.GrepText(re.compile("foo"), options=grin.Options(before_context=0, after_context=1))
@@ -422,22 +443,20 @@ class GrepTestCase(TestCase):
             [(2, 0, "barfoobar\n", [(3, 6)]), (3, 1, "bar\n", None)],
         )
 
-    def test_fixed_string_option(self):
+    def test_fixed_string_option(self) -> None:
         # -F/--fixed-string works with unescaped regex metachars
 
-        options = grin.Options(fixed_string=True, regex="foo(", re_flags=[], before_context=0, after_context=0)
-        regex_with_metachars = grin.GrepText(grin.utils.get_regex(options))
+        regex_with_metachars = grin.GrepText(make_regex("foo(", fixed_string=True))
         self.assertEqual(
             regex_with_metachars.do_grep(BytesIO(regex_metachar_foo)),
             [(2, 0, "def foo(...):\n", [(4, 8)])],
         )
 
-    def test_ascii(self):
+    def test_ascii(self) -> None:
         # -a/--ascii
 
         # No match when in ascii mode
-        options = grin.Options(regex=r"\d", re_flags=[re.A], before_context=0, after_context=0)
-        regex_unicode = grin.GrepText(grin.utils.get_regex(options))
+        regex_unicode = grin.GrepText(make_regex(r"\d", re_flags=[re.A]))
         self.assertEqual(
             regex_unicode.do_grep(BytesIO(unicode_digits)),
             [],
@@ -445,33 +464,30 @@ class GrepTestCase(TestCase):
         # [(1, 0, 'an Arabic-Indic digit ٢ on the\n', [(22, 23)])]
 
         # Unicode (default)
-        options = grin.Options(regex=r"\d", re_flags=[], before_context=0, after_context=0)
-        regex_unicode = grin.GrepText(grin.utils.get_regex(options))
+        regex_unicode = grin.GrepText(make_regex(r"\d"))
         self.assertEqual(
             regex_unicode.do_grep(BytesIO(unicode_digits)),
             [(1, 0, "an Arabic-Indic digit ٢ on the\n", [(22, 23)])],
         )
 
-    def test_word_match_option(self):
+    def test_word_match_option(self) -> None:
         # -w/--word-regexp
 
         # Not a word-match
-        options = grin.Options(word_regexp=True, regex="tes", re_flags=[], before_context=0, after_context=0)
-        regex_on_word_boundaries = grin.GrepText(grin.utils.get_regex(options))
+        regex_on_word_boundaries = grin.GrepText(make_regex("tes", word_regexp=True))
         self.assertEqual(
             regex_on_word_boundaries.do_grep(BytesIO(word_boundaries)),
             [],
         )
 
         # Word-match
-        options = grin.Options(word_regexp=True, regex="test", re_flags=[], before_context=0, after_context=0)
-        regex_on_word_boundaries = grin.GrepText(grin.utils.get_regex(options))
+        regex_on_word_boundaries = grin.GrepText(make_regex("test", word_regexp=True))
         self.assertEqual(
             regex_on_word_boundaries.do_grep(BytesIO(word_boundaries)),
             [(1, 0, "This is a test.\n", [(10, 14)])],
         )
 
-    def test_gzip(self):
+    def test_gzip(self) -> None:
         # Test finding matches in a gzip file actually works.
 
         # To be identified as a gzip file, it has to be passed in as an actual
@@ -488,7 +504,7 @@ class GrepTestCase(TestCase):
             ],
         )
 
-    def test_broken_gzip(self):
+    def test_broken_gzip(self) -> None:
         # Make sure do_grep() raises the correct exceptions when passed a broken gzip
         # file, so that it is caught in grin.main() and retried as a plaintext file.
 
@@ -510,8 +526,182 @@ class GrepTestCase(TestCase):
             gzip_file,
         )
 
-    def test_broken_gzip_plaintext(self):
+    def test_broken_gzip_plaintext(self) -> None:
         # Make sure do_grep() can find a plaintext match in a broken gzip file.
 
         gt = grin.GrepText(re.compile("ar"))
         self.assertEqual(gt.do_grep(BytesIO(gzip_text_compressed_trailing_garbage)), [(2, 0, "arborist\n", [(0, 2)])])
+
+
+class GrepPathTestCase(TestCase):
+    """grep_path opens a file once and classifies binary/gzip from the first block."""
+
+    def setUp(self) -> None:
+        self._tmp = TemporaryDirectory()
+        self.root = self._tmp.name
+        self.gt = grin.GrepText(re.compile("needle"))
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _write(self, name: str, data: bytes, *, gzipped: bool = False) -> str:
+        path = os.path.join(self.root, name)
+        if gzipped:
+            with gzip.open(path, "wb") as f:
+                f.write(data)
+        else:
+            with open(path, "wb") as f:
+                f.write(data)
+        return path
+
+    def test_text_file_is_grepped(self) -> None:
+        path = self._write("a.txt", b"foo\nthe needle here\nbar\n")
+        self.assertIn("needle here", self.gt.grep_path(path))
+
+    def test_text_file_without_match_is_empty(self) -> None:
+        path = self._write("a.txt", b"foo\nbar\n")
+        self.assertEqual(self.gt.grep_path(path), "")
+
+    def test_binary_file_is_skipped(self) -> None:
+        path = self._write("a.bin", b"junk\x00\x00needle\x00more")
+        self.assertEqual(self.gt.grep_path(path), "")
+
+    def test_gzip_text_is_grepped(self) -> None:
+        path = self._write("a.gz", b"a needle in gzipped text\n", gzipped=True)
+        self.assertIn("needle in gzipped text", self.gt.grep_path(path))
+
+    def test_gzip_binary_is_skipped(self) -> None:
+        path = self._write("b.gz", b"prefix\x00\x00needle\x00bytes", gzipped=True)
+        self.assertEqual(self.gt.grep_path(path), "")
+
+    def test_corrupt_gzip_is_skipped_not_fatal(self) -> None:
+        # A gzip magic header followed by a corrupt deflate stream raises
+        # zlib.error ("invalid code lengths set") -- which is neither OSError nor
+        # EOFError. grep_path must skip the file, not let it abort the search.
+        payload = bytes([0x1F, 0x8B, 0x08, 0x00, 0, 0, 0, 0, 0, 0xFF]) + bytes([0x05] * 30)
+        path = self._write("corrupt.gz", payload)
+        self.assertEqual(self.gt.grep_path(path), "")
+
+    def test_missing_file_is_empty(self) -> None:
+        self.assertEqual(self.gt.grep_path(os.path.join(self.root, "nope.txt")), "")
+
+
+class MultiBlockTestCase(TestCase):
+    """Force the slow, multi-block read path and confirm it matches a single read."""
+
+    # A body large enough to span several blocks once READ_BLOCKSIZE is shrunk,
+    # with matches surrounded by context that must survive block boundaries.
+    body = (b"alpha\n" * 4 + b"needle one\n" + b"beta\n" * 6 + b"needle two\n" + b"gamma\n" * 4).decode()
+
+    def _grep(self, options: grin.Options) -> BlockContextType:
+        return grin.GrepText(re.compile("needle"), options).do_grep(BytesIO(self.body.encode()))
+
+    def test_multiblock_equals_singleblock_no_context(self) -> None:
+        options = grin.Options()
+        expected = self._grep(options)
+        with mock.patch("grin.main.READ_BLOCKSIZE", 16):
+            self.assertEqual(self._grep(options), expected)
+
+    def test_multiblock_equals_singleblock_with_context(self) -> None:
+        options = grin.Options(before_context=2, after_context=2)
+        expected = self._grep(options)
+        with mock.patch("grin.main.READ_BLOCKSIZE", 16):
+            self.assertEqual(self._grep(options), expected)
+
+    def test_multiblock_finds_both_matches(self) -> None:
+        with mock.patch("grin.main.READ_BLOCKSIZE", 16):
+            result = self._grep(grin.Options())
+        self.assertEqual([line for _, _, line, _ in result], ["needle one\n", "needle two\n"])
+
+
+class ReportTestCase(TestCase):
+    """Exercise the formatting branches of GrepText.report()."""
+
+    match: BlockContextType = [(0, grin.main.MATCH, "foo\n", [(0, 3)])]
+
+    def _report(
+        self,
+        options: grin.Options,
+        context: BlockContextType | None = None,
+        filename: str = "f.txt",
+    ) -> str:
+        context = self.match if context is None else context
+        return grin.GrepText(re.compile("foo"), options).report(context, filename)
+
+    def test_empty_context_is_empty_string(self) -> None:
+        self.assertEqual(self._report(grin.Options(), context=[]), "")
+
+    def test_files_with_matches_shows_only_filename(self) -> None:
+        self.assertEqual(self._report(grin.Options(show_match=False)), "f.txt\n")
+
+    def test_line_numbers_default(self) -> None:
+        self.assertEqual(
+            self._report(grin.Options(show_filename=False)),
+            "    1 : foo\n",
+        )
+
+    def test_no_line_numbers(self) -> None:
+        self.assertEqual(
+            self._report(grin.Options(show_filename=False, show_line_numbers=False)),
+            "foo\n",
+        )
+
+    def test_emacs_format(self) -> None:
+        self.assertEqual(self._report(grin.Options(show_emacs=True)), "f.txt:1: foo\n")
+
+    def test_filename_header_when_shown(self) -> None:
+        out = self._report(grin.Options())
+        self.assertTrue(out.startswith("f.txt:\n"))
+
+    def test_color_wraps_match_span(self) -> None:
+        out = self._report(grin.Options(use_color=True, show_filename=False, show_line_numbers=False))
+        self.assertEqual(out, "\x1b[30;43mfoo\x1b[0m\n")
+
+    def test_color_offset_tracking_two_spans(self) -> None:
+        # Two spans on one line: the second span's offset must account for the
+        # color codes inserted around the first.
+        context: BlockContextType = [(0, grin.main.MATCH, "foo bar foo\n", [(0, 3), (8, 11)])]
+        out = self._report(
+            grin.Options(use_color=True, show_filename=False, show_line_numbers=False),
+            context=context,
+        )
+        self.assertEqual(out, "\x1b[30;43mfoo\x1b[0m bar \x1b[30;43mfoo\x1b[0m\n")
+
+
+class UniquifyContextTestCase(TestCase):
+    def setUp(self) -> None:
+        self.gt = grin.GrepText(re.compile("x"))
+
+    def test_match_preferred_over_context_on_same_line(self) -> None:
+        context: BlockContextType = [
+            (5, grin.main.POST, "a\n", None),
+            (5, grin.main.MATCH, "a\n", [(0, 1)]),
+            (3, grin.main.PRE, "b\n", None),
+        ]
+        self.assertEqual(
+            self.gt.uniquify_context(context),
+            [(3, grin.main.PRE, "b\n", None), (5, grin.main.MATCH, "a\n", [(0, 1)])],
+        )
+
+    def test_post_preferred_when_no_match(self) -> None:
+        context: BlockContextType = [
+            (2, grin.main.PRE, "p\n", None),
+            (2, grin.main.POST, "p\n", None),
+        ]
+        self.assertEqual(self.gt.uniquify_context(context), [(2, grin.main.POST, "p\n", None)])
+
+
+class GrepAFileTestCase(TestCase):
+    """grep_a_file() uses a caller-supplied opener and special-cases stdin."""
+
+    def test_stdin_dash(self) -> None:
+        gt = grin.GrepText(re.compile("needle"))
+        with mock.patch("sys.stdin", StringIO("foo\nthe needle here\nbar\n")):
+            out = gt.grep_a_file("-")
+        self.assertIn("needle here", out)
+        self.assertIn("<STDIN>", out)
+
+    def test_missing_file_raises(self) -> None:
+        gt = grin.GrepText(re.compile("needle"))
+        with self.assertRaises(OSError):
+            gt.grep_a_file("/no/such/file/here.txt")

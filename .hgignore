@@ -1,6 +1,6 @@
 syntax: regexp
+.ruff_cache/
 .tox/
-.vagrant/
 build/
 dist/
 grin3.egg-info/
@@ -8,6 +8,7 @@ pip-wheel-metadata/
 ^\.venv/
 ^\.idea
 __pycache__
+.mypy_cache
 
 syntax: glob
 *~
@@ -17,3 +18,5 @@ syntax: glob
 *.pyc
 *.kpf
 *.orig
+.coverage
+.coverage.*

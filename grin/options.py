@@ -25,29 +25,38 @@
 # (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 # SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+from dataclasses import dataclass, field
+import re
+
 __all__ = ["Options"]
 
 
-class Options(dict):
-    """Simple options."""
-
-    def __init__(self, *args, **kwargs):
-        dict.__init__(self, *args, **kwargs)
-        self.setdefault("before_context", 0)
-        self.setdefault("after_context", 0)
-        self.setdefault("show_line_numbers", True)
-        self.setdefault("show_match", True)
-        self.setdefault("show_filename", True)
-        self.setdefault("show_emacs", False)
-        self.setdefault("skip_hidden_dirs", False)
-        self.setdefault("skip_backup_files", True)
-        self.setdefault("skip_hidden_files", False)
-        self.setdefault("skip_dirs", set())
-        self.setdefault("skip_exts", set())
-        self.setdefault("skip_symlink_dirs", True)
-        self.setdefault("skip_symlink_files", True)
-        self.setdefault("binary_bytes", 4096)
-        self.setdefault("re_flags", [])
-        self.setdefault("fixed_string", False)
-        self.setdefault("word_regexp", False)
-        self.__dict__ = self
+@dataclass
+class Options:
+    before_context: int = 0
+    after_context: int = 0
+    show_line_numbers: bool = True
+    show_match: bool = True
+    show_filename: bool = True
+    show_emacs: bool = False
+    skip_hidden_dirs: bool = False
+    skip_hidden_files: bool = False
+    skip_backup_files: bool = True
+    skip_dirs: set[str] | str = field(default_factory=set)
+    skip_exts: set[str] | str = field(default_factory=set)
+    skip_symlink_dirs: bool = True
+    skip_symlink_files: bool = True
+    binary_bytes: int = 4096
+    re_flags: list[re.RegexFlag] = field(default_factory=list)
+    fixed_string: bool = False
+    word_regexp: bool = False
+    use_color: bool = False
+    encoding: str = "utf8"
+    regex: str = ""
+    files: list[str] = field(default_factory=list)
+    sys_path: bool = False
+    files_from_file: str | None = None
+    null_separated: bool = False
+    include: str = "*"
+    respect_ignore_files: bool = True
+    jobs: int = 0

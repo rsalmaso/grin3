@@ -25,9 +25,12 @@
 # (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 # SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-__all__ = ["DataBlock", "EMPTY_DATABLOCK"]
+from dataclasses import dataclass
+
+__all__ = ["DataBlock"]
 
 
+@dataclass
 class DataBlock:
     """This class holds a block of data read from a file, along with
     some preceding and trailing context.
@@ -47,12 +50,8 @@ class DataBlock:
         True if this is the final block in the file
     """
 
-    def __init__(self, data="", start=0, end=0, before_count=0, is_last=False):
-        self.data = data
-        self.start = start
-        self.end = end
-        self.before_count = before_count
-        self.is_last = is_last
-
-
-EMPTY_DATABLOCK = DataBlock()
+    data: str = ""
+    start: int = 0
+    end: int = 0
+    before_count: int = 0
+    is_last: bool = False

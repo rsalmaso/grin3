@@ -29,40 +29,45 @@
 Test the file recognizer capabilities.
 """
 
+import argparse
 import errno
 import gzip
 import os
+from pathlib import Path
 import shutil
 import socket
 import sys
-from contextlib import contextmanager
-from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Callable, cast, IO
 from unittest import TestCase
 
-from grin import GZIP_MAGIC, FileRecognizer
+from grin import FileRecognizer, get_grin_arg_parser, get_grind_arg_parser, GZIP_MAGIC
+from grin.options import Options
+from grin.recognizer import get_recognizer
+from grin.types import DirEntry
+from tests._helpers import cd, IsolatedVCSEnvMixin
 
+# The fixture helpers open files for *writing* binary content, unlike grin's
+# read-oriented grin.types.Opener.
+WriteOpener = Callable[[str, str], IO[bytes]]
 
-@contextmanager
-def cd(newdir):
-    prevdir = os.getcwd()
-    os.chdir(os.path.expanduser(newdir))
-    try:
-        yield
-    finally:
-        os.chdir(prevdir)
+GZIP_OPEN = cast(WriteOpener, gzip.open)
 
 
 class FilesTextCase(TestCase):
+    oldcwd: Path
+    tempdir: "TemporaryDirectory[str]"
+    _socket_file: socket.socket
+
     @classmethod
-    def setUpClass(cls):
+    def setUpClass(cls) -> None:
         cls.oldcwd = Path.cwd()
         cls.tempdir = TemporaryDirectory()
         os.chdir(cls.tempdir.name)
         cls.setup()
 
     @classmethod
-    def tearDownClass(cls):
+    def tearDownClass(cls) -> None:
         cls.cleanup()
         _socket_file = getattr(cls, "_socket_file", None)
         if _socket_file:
@@ -71,17 +76,17 @@ class FilesTextCase(TestCase):
         cls.tempdir.cleanup()
 
     @classmethod
-    def empty_file(cls, filename, open=open):
+    def empty_file(cls, filename: str, open: WriteOpener = open) -> None:
         with open(filename, "wb"):
             pass
 
     @classmethod
-    def binary_file(cls, filename, open=open):
+    def binary_file(cls, filename: str, open: WriteOpener = open) -> None:
         with open(filename, "wb") as f:
             f.write(bytes(range(255)))
 
     @classmethod
-    def text_file(cls, filename, open=open):
+    def text_file(cls, filename: str, open: WriteOpener = open) -> None:
         lines = [b"foo\n", b"bar\n"] * 100
         lines.append(b"baz\n")
         lines.extend([b"foo\n", b"bar\n"] * 100)
@@ -89,7 +94,7 @@ class FilesTextCase(TestCase):
             f.writelines(lines)
 
     @classmethod
-    def fake_gzip_file(cls, filename, open=open):
+    def fake_gzip_file(cls, filename: str, open: WriteOpener = open) -> None:
         """Write out a binary file that has the gzip magic header bytes, but is not
         a gzip file.
         """
@@ -98,7 +103,7 @@ class FilesTextCase(TestCase):
             f.write(bytes(range(255)))
 
     @classmethod
-    def binary_middle(cls, filename, open=open):
+    def binary_middle(cls, filename: str, open: WriteOpener = open) -> None:
         """Write out a file that is text for the first 100 bytes, then 100 binary
         bytes, then 100 text bytes to test that the recognizer only reads some of
         the file.
@@ -108,36 +113,36 @@ class FilesTextCase(TestCase):
             f.write(text)
 
     @classmethod
-    def socket_file(cls, filename):
+    def socket_file(cls, filename: str) -> None:
         cls._socket_file = socket.socket(socket.AF_UNIX)
         cls._socket_file.bind(filename)
 
     @classmethod
-    def unreadable_file(cls, filename):
+    def unreadable_file(cls, filename: str) -> None:
         """Write a file that does not have read permissions."""
         cls.text_file(filename)
         os.chmod(filename, 0o200)
 
     @classmethod
-    def unreadable_dir(cls, filename):
+    def unreadable_dir(cls, filename: str) -> None:
         """Make a directory that does not have read permissions."""
         os.mkdir(filename)
         os.chmod(filename, 0o300)
 
     @classmethod
-    def unexecutable_dir(cls, filename):
+    def unexecutable_dir(cls, filename: str) -> None:
         """Make a directory that does not have execute permissions."""
         os.mkdir(filename)
         os.chmod(filename, 0o600)
 
     @classmethod
-    def totally_unusable_dir(cls, filename):
+    def totally_unusable_dir(cls, filename: str) -> None:
         """Make a directory that has neither read nor execute permissions."""
         os.mkdir(filename)
         os.chmod(filename, 0o100)
 
     @classmethod
-    def setup(cls):
+    def setup(cls) -> None:
         # Make files to test individual recognizers.
         cls.empty_file("empty")
         cls.binary_file("binary")
@@ -149,11 +154,11 @@ class FilesTextCase(TestCase):
         os.mkdir("dir")
         cls.binary_file(".binary")
         cls.text_file(".text")
-        cls.empty_file("empty.gz", open=gzip.open)
-        cls.binary_file("binary.gz", open=gzip.open)
-        cls.text_file("text.gz", open=gzip.open)
-        cls.binary_file(".binary.gz", open=gzip.open)
-        cls.text_file(".text.gz", open=gzip.open)
+        cls.empty_file("empty.gz", open=GZIP_OPEN)
+        cls.binary_file("binary.gz", open=GZIP_OPEN)
+        cls.text_file("text.gz", open=GZIP_OPEN)
+        cls.binary_file(".binary.gz", open=GZIP_OPEN)
+        cls.text_file(".text.gz", open=GZIP_OPEN)
         cls.fake_gzip_file("fake.gz")
         os.mkdir(".dir")
         os.symlink("binary", "binary_link")
@@ -205,7 +210,7 @@ class FilesTextCase(TestCase):
         os.chmod("tree/totally_unusable_dir", 0o100)
 
     @classmethod
-    def cleanup(cls):
+    def cleanup(cls) -> None:
         files_to_delete = [
             "empty",
             "binary",
@@ -253,7 +258,7 @@ class FilesTextCase(TestCase):
             except Exception as e:
                 print("Could not delete %s: %s" % (filename, e), file=sys.stderr)
         os.unlink("socket_test")
-        for dirpath, dirnames, filenames in os.walk("tree"):
+        for dirpath, dirnames, _filenames in os.walk("tree"):
             # Make sure every directory can be deleted
             for dirname in dirnames:
                 os.chmod(os.path.join(dirpath, dirname), 0o700)
@@ -261,28 +266,28 @@ class FilesTextCase(TestCase):
 
     # This class tests what the recognizer does if no DirEntry is provided.
     # These are overridden in FilesTextCase_DirEntry to provide DirEntry's.
-    def _recognize(self, filename, fr):
+    def _recognize(self, filename: str, fr: FileRecognizer) -> str:
         return fr.recognize(filename, None)
 
-    def _recognize_file(self, filename, fr):
+    def _recognize_file(self, filename: str, fr: FileRecognizer) -> str:
         return fr.recognize(filename, None)
 
-    def _recognize_directory(self, dirname, fr):
+    def _recognize_directory(self, dirname: str, fr: FileRecognizer) -> str:
         return fr.recognize_directory(dirname, None)
 
-    def test_binary(self):
+    def test_binary(self) -> None:
         fr = FileRecognizer()
         self.assertTrue(fr.is_binary("binary"))
         self.assertEqual(self._recognize_file("binary", fr), "binary")
         self.assertEqual(self._recognize("binary", fr), "binary")
 
-    def test_text(self):
+    def test_text(self) -> None:
         fr = FileRecognizer()
         self.assertFalse(fr.is_binary("text"))
         self.assertEqual(self._recognize_file("text", fr), "text")
         self.assertEqual(self._recognize("text", fr), "text")
 
-    def test_gzipped(self):
+    def test_gzipped(self) -> None:
         fr = FileRecognizer()
         self.assertTrue(fr.is_binary("text.gz"))
         self.assertEqual(self._recognize_file("text.gz", fr), "gzip")
@@ -294,7 +299,7 @@ class FilesTextCase(TestCase):
         self.assertEqual(self._recognize_file("fake.gz", fr), "binary")
         self.assertEqual(self._recognize("fake.gz", fr), "binary")
 
-    def test_binary_middle(self):
+    def test_binary_middle(self) -> None:
         fr = FileRecognizer(binary_bytes=100)
         self.assertFalse(fr.is_binary("binary_middle"))
         self.assertEqual(self._recognize_file("binary_middle", fr), "text")
@@ -304,16 +309,21 @@ class FilesTextCase(TestCase):
         self.assertEqual(self._recognize_file("binary_middle", fr), "binary")
         self.assertEqual(self._recognize("binary_middle", fr), "binary")
 
-    def test_socket(self):
+    def test_socket(self) -> None:
         fr = FileRecognizer()
         self.assertEqual(self._recognize("socket_test", fr), "skip")
 
-    def test_dir(self):
+    def test_embedded_nul_path_is_unreadable(self) -> None:
+        # os.stat() raises ValueError (not OSError) on a path with an embedded
+        # NUL; a malformed entry must be skipped, not abort the walk.
+        self.assertEqual(FileRecognizer().recognize("bad\0name", None), "unreadable")
+
+    def test_dir(self) -> None:
         fr = FileRecognizer()
         self.assertEqual(self._recognize_directory("dir", fr), "directory")
         self.assertEqual(self._recognize("dir", fr), "directory")
 
-    def test_skip_symlinks(self):
+    def test_skip_symlinks(self) -> None:
         fr = FileRecognizer(skip_symlink_files=True, skip_symlink_dirs=True)
         self.assertEqual(self._recognize("binary_link", fr), "link")
         self.assertEqual(self._recognize_file("binary_link", fr), "link")
@@ -322,7 +332,7 @@ class FilesTextCase(TestCase):
         self.assertEqual(self._recognize("dir_link", fr), "link")
         self.assertEqual(self._recognize_directory("dir_link", fr), "link")
 
-    def test_do_not_skip_symlinks(self):
+    def test_do_not_skip_symlinks(self) -> None:
         fr = FileRecognizer(skip_symlink_files=False, skip_symlink_dirs=False)
         self.assertEqual(self._recognize("binary_link", fr), "binary")
         self.assertEqual(self._recognize_file("binary_link", fr), "binary")
@@ -331,7 +341,7 @@ class FilesTextCase(TestCase):
         self.assertEqual(self._recognize("dir_link", fr), "directory")
         self.assertEqual(self._recognize_directory("dir_link", fr), "directory")
 
-    def test_skip_hidden(self):
+    def test_skip_hidden(self) -> None:
         fr = FileRecognizer(skip_hidden_files=True, skip_hidden_dirs=True)
         self.assertEqual(self._recognize(".binary", fr), "skip")
         self.assertEqual(self._recognize_file(".binary", fr), "skip")
@@ -350,7 +360,7 @@ class FilesTextCase(TestCase):
         self.assertEqual(self._recognize(".binary.gz", fr), "skip")
         self.assertEqual(self._recognize_file(".binary.gz", fr), "skip")
 
-    def test_skip_weird_exts(self):
+    def test_skip_weird_exts(self) -> None:
         fr = FileRecognizer(skip_exts=set())
         self.assertEqual(self._recognize_file("text#", fr), "text")
         self.assertEqual(self._recognize_file("foo.bar.baz", fr), "text")
@@ -358,7 +368,7 @@ class FilesTextCase(TestCase):
         self.assertEqual(self._recognize_file("text#", fr), "skip")
         self.assertEqual(self._recognize_file("foo.bar.baz", fr), "skip")
 
-    def test_do_not_skip_hidden_or_symlinks(self):
+    def test_do_not_skip_hidden_or_symlinks(self) -> None:
         fr = FileRecognizer(
             skip_hidden_files=False,
             skip_hidden_dirs=False,
@@ -382,7 +392,7 @@ class FilesTextCase(TestCase):
         self.assertEqual(self._recognize(".binary.gz", fr), "binary")
         self.assertEqual(self._recognize_file(".binary.gz", fr), "binary")
 
-    def test_do_not_skip_hidden_but_skip_symlinks(self):
+    def test_do_not_skip_hidden_but_skip_symlinks(self) -> None:
         fr = FileRecognizer(
             skip_hidden_files=False,
             skip_hidden_dirs=False,
@@ -406,7 +416,7 @@ class FilesTextCase(TestCase):
         self.assertEqual(self._recognize(".binary.gz", fr), "binary")
         self.assertEqual(self._recognize_file(".binary.gz", fr), "binary")
 
-    def test_lack_of_permissions(self):
+    def test_lack_of_permissions(self) -> None:
         fr = FileRecognizer()
         self.assertEqual(self._recognize("unreadable_file", fr), "unreadable")
         self.assertEqual(self._recognize_file("unreadable_file", fr), "unreadable")
@@ -417,7 +427,7 @@ class FilesTextCase(TestCase):
         self.assertEqual(self._recognize("totally_unusable_dir", fr), "directory")
         self.assertEqual(self._recognize_directory("totally_unusable_dir", fr), "directory")
 
-    def test_symlink_src_unreadable(self):
+    def test_symlink_src_unreadable(self) -> None:
         fr = FileRecognizer(skip_symlink_files=False, skip_symlink_dirs=False)
         self.assertEqual(self._recognize("unreadable_file_link", fr), "unreadable")
         self.assertEqual(self._recognize_file("unreadable_file_link", fr), "unreadable")
@@ -428,7 +438,7 @@ class FilesTextCase(TestCase):
         self.assertEqual(self._recognize("totally_unusable_dir_link", fr), "directory")
         self.assertEqual(self._recognize_directory("totally_unusable_dir_link", fr), "directory")
 
-    def test_skip_ext(self):
+    def test_skip_ext(self) -> None:
         fr = FileRecognizer(skip_exts=set([".skip_ext", "~"]))
         self.assertEqual(self._recognize("text.skip_ext", fr), "skip")
         self.assertEqual(self._recognize_file("text.skip_ext", fr), "skip")
@@ -440,14 +450,14 @@ class FilesTextCase(TestCase):
         self.assertEqual(self._recognize_directory("dir.skip_ext", fr), "directory")
         self.assertEqual(self._recognize_file("text~", fr), "skip")
 
-    def test_skip_dir(self):
+    def test_skip_dir(self) -> None:
         fr = FileRecognizer(skip_dirs=set(["skip_dir", "fake_skip_dir"]))
         self.assertEqual(self._recognize("skip_dir", fr), "skip")
         self.assertEqual(self._recognize_directory("skip_dir", fr), "skip")
         self.assertEqual(self._recognize("fake_skip_dir", fr), "text")
         self.assertEqual(self._recognize_file("fake_skip_dir", fr), "text")
 
-    def test_walking(self):
+    def test_walking(self) -> None:
         fr = FileRecognizer(
             skip_hidden_files=True,
             skip_hidden_dirs=True,
@@ -465,7 +475,7 @@ class FilesTextCase(TestCase):
         result = sorted(fr.walk("tree"))
         self.assertEqual(result, truth)
 
-    def test_dot(self):
+    def test_dot(self) -> None:
         with cd("tree"):
             fr = FileRecognizer(
                 skip_hidden_files=True,
@@ -484,7 +494,7 @@ class FilesTextCase(TestCase):
             result = sorted(fr.walk("."))
             self.assertEqual(result, truth)
 
-    def test_dot_dot(self):
+    def test_dot_dot(self) -> None:
         with cd("tree/dir"):
             fr = FileRecognizer(
                 skip_hidden_files=True,
@@ -510,7 +520,7 @@ class DirEntryFilesTextCase_DirEntry(FilesTextCase):
     .recognize_directory and .recognize_file.
     """
 
-    def _do_recognize(self, filename, fr, method):
+    def _do_recognize(self, filename: str, fr: FileRecognizer, method: Callable[[str, DirEntry], str]) -> str:
         # Working backwards from the filename to the DirEntry record that would have produced it.
 
         direc, fn = os.path.split(filename)
@@ -522,11 +532,113 @@ class DirEntryFilesTextCase_DirEntry(FilesTextCase):
                     return method(filename, dire)
         raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), filename)
 
-    def _recognize(self, filename, fr):
+    def _recognize(self, filename: str, fr: FileRecognizer) -> str:
         return self._do_recognize(filename, fr, fr.recognize)
 
-    def _recognize_file(self, filename, fr):
+    def _recognize_file(self, filename: str, fr: FileRecognizer) -> str:
         return self._do_recognize(filename, fr, fr.recognize)
 
-    def _recognize_directory(self, filename, fr):
+    def _recognize_directory(self, filename: str, fr: FileRecognizer) -> str:
         return self._do_recognize(filename, fr, fr.recognize_directory)
+
+
+class DefaultSkipDirsTestCase(TestCase):
+    """The default skip-dirs list should cover common VCS metadata dirs."""
+
+    # Markers for: CVS, RCS, SCCS, Subversion, Mercurial, Bazaar, Git,
+    # Jujutsu, Sapling, Pijul, Darcs.
+    VCS_DIRS = [
+        "CVS",
+        "RCS",
+        "SCCS",
+        ".svn",
+        ".hg",
+        ".bzr",
+        ".git",
+        ".jj",
+        ".sl",
+        ".pijul",
+        "_darcs",
+    ]
+
+    def _default_skip_dirs(self, parser: argparse.ArgumentParser, argv: list[str]) -> set[str]:
+        args = parser.parse_args(argv)
+        return {d for d in args.skip_dirs.split(",") if d}
+
+    def test_grin_default_skips_vcs_dirs(self) -> None:
+        skip_dirs = self._default_skip_dirs(get_grin_arg_parser(), ["regex"])
+        for name in self.VCS_DIRS:
+            with self.subTest(dir=name):
+                self.assertIn(name, skip_dirs)
+
+    def test_grind_default_skips_vcs_dirs(self) -> None:
+        skip_dirs = self._default_skip_dirs(get_grind_arg_parser(), [])
+        for name in self.VCS_DIRS:
+            with self.subTest(dir=name):
+                self.assertIn(name, skip_dirs)
+
+    def test_vcs_dirs_skipped_without_hidden_skip(self) -> None:
+        skip_dirs = self._default_skip_dirs(get_grin_arg_parser(), ["regex"])
+        fr = FileRecognizer(skip_dirs=skip_dirs, skip_hidden_dirs=False)
+        for name in self.VCS_DIRS:
+            with self.subTest(dir=name):
+                self.assertEqual(fr.recognize_directory(name, None), "skip")
+
+
+class RecursiveWalkRegressionTestCase(IsolatedVCSEnvMixin):
+    """Regression test for the walk recursion: descending into a subdirectory
+    must thread the relative base correctly (previously raised NameError).
+
+    Inherits env isolation because test_walk_with_ignore_recurses walks with
+    respect_ignore=True, which would otherwise read the developer's global git/hg
+    excludes."""
+
+    def test_deeply_nested_files_are_yielded(self) -> None:
+        with TemporaryDirectory() as root:
+            os.makedirs(os.path.join(root, "a", "b", "c"))
+            for rel in ["top.txt", "a/mid.txt", "a/b/deep.txt", "a/b/c/deepest.txt"]:
+                with open(os.path.join(root, rel), "w", encoding="utf-8") as fp:
+                    fp.write("content\n")
+            fr = FileRecognizer()
+            found = sorted(os.path.relpath(path, root) for path, _kind in fr.walk(root))
+            self.assertEqual(
+                found,
+                [os.path.join(*p.split("/")) for p in ["a/b/c/deepest.txt", "a/b/deep.txt", "a/mid.txt", "top.txt"]],
+            )
+
+    def test_walk_with_ignore_recurses(self) -> None:
+        # respect_ignore=True takes the IgnoreStack code path through recursion.
+        with TemporaryDirectory() as root:
+            os.makedirs(os.path.join(root, "pkg", "sub"))
+            for rel in ["pkg/a.txt", "pkg/sub/b.txt"]:
+                with open(os.path.join(root, rel), "w", encoding="utf-8") as fp:
+                    fp.write("content\n")
+            fr = FileRecognizer(respect_ignore=True)
+            found = sorted(os.path.relpath(path, root) for path, _kind in fr.walk(root))
+            self.assertEqual(found, [os.path.join("pkg", "a.txt"), os.path.join("pkg", "sub", "b.txt")])
+
+
+class GetRecognizerTestCase(TestCase):
+    """get_recognizer() builds a FileRecognizer from Options."""
+
+    def test_converts_comma_separated_strings_to_sets(self) -> None:
+        fr = get_recognizer(Options(skip_dirs="build,dist", skip_exts=".pyc,.so"))
+        self.assertEqual(fr.skip_dirs, {"build", "dist"})
+        self.assertIn(".pyc", fr.skip_exts)
+        self.assertIn(".so", fr.skip_exts)
+
+    def test_accepts_sets_directly(self) -> None:
+        fr = get_recognizer(Options(skip_dirs={"build"}, skip_exts={".pyc"}))
+        self.assertEqual(fr.skip_dirs, {"build"})
+
+    def test_skip_backup_files_adds_tilde_ext(self) -> None:
+        fr = get_recognizer(Options(skip_backup_files=True))
+        self.assertIn("~", fr.skip_exts)
+
+    def test_no_skip_backup_files_removes_tilde_ext(self) -> None:
+        fr = get_recognizer(Options(skip_exts={"~", ".pyc"}, skip_backup_files=False))
+        self.assertNotIn("~", fr.skip_exts)
+
+    def test_sniff_contents_flag_forwarded(self) -> None:
+        self.assertFalse(get_recognizer(Options(), sniff_contents=False).sniff_contents)
+        self.assertTrue(get_recognizer(Options(), sniff_contents=True).sniff_contents)

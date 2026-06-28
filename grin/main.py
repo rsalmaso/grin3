@@ -26,18 +26,23 @@
 # SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 import bisect
+from dataclasses import dataclass, field
 import gzip
+from io import UnsupportedOperation
 import itertools
 import os
 import re
 import stat
 import sys
-from io import UnsupportedOperation
+from typing import cast
+import zlib
 
-from .colors import COLOR_STYLE, colorize
-from .datablock import EMPTY_DATABLOCK, DataBlock
+from . import types
+from .colors import STYLES
+from .datablock import DataBlock
 from .options import Options
-from .utils import get_line_offsets, to_str
+from .recognizer import GZIP_MAGIC
+from .utils import get_line_offsets, is_binary_string, to_str
 
 __all__ = ["GrepText"]
 
@@ -46,9 +51,72 @@ PRE = -1
 MATCH = 0
 POST = 1
 
-
 # Target amount of data to read into memory at a time.
 READ_BLOCKSIZE = 16 * 1024 * 1024
+
+# Initialize an empty datablock
+EMPTY_DATABLOCK = DataBlock()
+
+# Type aliases
+BlockContextType = list[tuple[int, int, str, list[tuple[int, int]] | None]]
+LineOffsetsType = list[int] | None
+LineCountType = int | None
+
+
+@dataclass
+class BuildMatchContext:
+    block: DataBlock
+    before: int
+    after: int
+    regex: re.Pattern[str]
+    line_num_offset: int
+    block_context: BlockContextType = field(default_factory=list)
+    line_offsets: LineOffsetsType = None
+    line_count: LineCountType = None
+
+    def _call(self, match: re.Match[str]) -> BlockContextType:
+        offsets = cast(list[int], self.line_offsets)
+        # match offsets are absolute into block.data (finditer is called with
+        # pos/endpos, not on a slice).
+        abs_start = match.start()
+        match_line_num: int = bisect.bisect(offsets, abs_start) - 1
+        before_count: int = min(self.before, match_line_num)
+        after_count: int = min(self.after, (len(offsets) - 1) - match_line_num - 1)
+        line_start = offsets[match_line_num]
+        match_line: str = self.block.data[line_start : offsets[match_line_num + 1]]
+        # The span of this match within its line.  We already have the match
+        # object, so derive the span directly instead of re-scanning the line
+        # with the regex.  A line may contain several matches; each produces its
+        # own MATCH entry here and uniquify_context() merges their spans.
+        spans: list[tuple[int, int]] | None = [(abs_start - line_start, match.end() - line_start)]
+
+        before_ctx: BlockContextType = [
+            (
+                i + self.line_num_offset,
+                PRE,
+                self.block.data[offsets[i] : offsets[i + 1]],
+                None,
+            )
+            for i in range(match_line_num - before_count, match_line_num)
+        ]
+        after_ctx: BlockContextType = [
+            (
+                i + self.line_num_offset,
+                POST,
+                self.block.data[offsets[i] : offsets[i + 1]],
+                None,
+            )
+            for i in range(match_line_num + 1, match_line_num + after_count + 1)
+        ]
+        match_ctx: BlockContextType = [(match_line_num + self.line_num_offset, MATCH, match_line, spans)]
+        return before_ctx + match_ctx + after_ctx
+
+    def __call__(self, match: re.Match[str]) -> None:
+        # Computing line offsets is expensive, so we do it lazily.  We don't
+        # take the extra CPU hit unless there's a regex match in the file.
+        if self.line_offsets is None:
+            (self.line_offsets, self.line_count) = get_line_offsets(self.block)
+        self.block_context += self._call(match)
 
 
 class GrepText:
@@ -60,18 +128,21 @@ class GrepText:
     options : Options or similar
     """
 
-    def __init__(self, regex, options=None):
+    def __init__(self, regex: re.Pattern[str], options: Options | None = None) -> None:
         # The compiled regex.
         self.regex = regex
         # An equivalent regex with multiline enabled.
         self.regex_m = re.compile(regex.pattern, regex.flags | re.MULTILINE)
-
         # The options object from parsing the configuration and command line.
-        if options is None:
-            options = Options()
-        self.options = options
+        self.options = Options() if options is None else options
 
-    def read_block_with_context(self, prev, fp, fp_size, encoding):
+    def read_block_with_context(
+        self,
+        prev: DataBlock | None,
+        fp: types.ReadableFile,
+        fp_size: int | None,
+        encoding: str,
+    ) -> DataBlock:
         """Read a block of data from the file, along with some surrounding
         context.
 
@@ -131,7 +202,7 @@ class GrepText:
         else:
             before_start = prev.end - 1
             before_count = 0
-            for i in range(self.options.before_context):
+            for _ in range(self.options.before_context):
                 ofs = prev.data.rfind("\n", 0, before_start)
                 before_start = ofs
                 before_count += 1
@@ -163,7 +234,7 @@ class GrepText:
         )
         return result
 
-    def do_grep(self, fp, encoding="utf8"):
+    def do_grep(self, fp: types.ReadableFile, encoding: str = "utf8") -> BlockContextType:
         """Do a full grep.
 
         Parameters
@@ -193,15 +264,28 @@ class GrepText:
                 else:
                     fp_size = None
 
+        opts = self.options
+        show_match = opts.show_match
+        # Line numbers/context need a line count carried across blocks (and the
+        # full per-match line bookkeeping); without them we can skip all of it.
+        need_line_info = bool(opts.show_line_numbers or opts.show_emacs or opts.before_context or opts.after_context)
         block = self.read_block_with_context(None, fp, fp_size, encoding)
         while block.end > block.start:
             (block_line_count, block_context) = self.do_grep_block(block, line_count - block.before_count)
             context += block_context
+            if not show_match:
+                # Files-with-matches mode: a single match anywhere is enough, and
+                # line numbering is irrelevant, so stop on the first hit and skip
+                # the per-block line-count bookkeeping below.
+                if context or block.is_last:
+                    break
+                block = self.read_block_with_context(block, fp, fp_size, encoding)
+                continue
             if block.is_last:
                 break
 
             next_block = self.read_block_with_context(block, fp, fp_size, encoding)
-            if next_block.end > next_block.start:
+            if need_line_info and next_block.end > next_block.start:
                 if block_line_count is None:
                     # If the file contains N blocks, then in the best case we
                     # will need to compute line offsets for the first N-1 blocks.
@@ -212,10 +296,15 @@ class GrepText:
                 line_count += block_line_count
             block = next_block
 
-        unique_context = self.uniquify_context(context)
-        return unique_context
+        # uniquify_context (sort + cross-line dedup) is only needed for the
+        # context path, which emits overlapping PRE/POST lines.  -l and the
+        # no-context path already return at most one entry per line, in order.
+        needs_uniquify = show_match and bool(opts.before_context or opts.after_context)
+        if not needs_uniquify:
+            return context
+        return self.uniquify_context(context)
 
-    def do_grep_block(self, block, line_num_offset):
+    def do_grep_block(self, block: DataBlock, line_num_offset: int) -> tuple[int | None, BlockContextType]:
         """Grep a single block of file content.
 
         Parameters
@@ -228,75 +317,113 @@ class GrepText:
 
         Returns
         -------
-        Tuple of the form
+        tuple of the form
             (line_count, list of (lineno, type (POST/PRE/MATCH), line, spans).
         'line_count' is either the number of lines in the block, or None if
         the line_count was not computed.  For each 4-tuple of type MATCH,
         **spans** is a list of (start,end) positions of substrings that matched
         the pattern.
         """
-        before = self.options.before_context
-        after = self.options.after_context
-        block_context = []
-        line_offsets = None
-        line_count = None
+        # Files-with-matches mode (-l) only needs to know whether the block
+        # contains a match, not where.  Stop at the first one and skip the line
+        # offsets and per-match context entirely; the returned marker just tells
+        # report() there is something to report.
+        if not self.options.show_match:
+            if self.regex_m.search(block.data, block.start, block.end) is not None:
+                return (None, [(0, MATCH, "", None)])
+            return (None, [])
 
-        def build_match_context(match):
-            match_line_num = bisect.bisect(line_offsets, match.start() + block.start) - 1
-            before_count = min(before, match_line_num)
-            after_count = min(after, (len(line_offsets) - 1) - match_line_num - 1)
-            match_line = block.data[line_offsets[match_line_num] : line_offsets[match_line_num + 1]]
-            spans = [m.span() for m in self.regex.finditer(match_line)]
+        opts = self.options
+        if not (opts.before_context or opts.after_context):
+            # No-context path: surrounding lines are never needed, so skip
+            # building the whole block's line-offset table.  Each matched line is
+            # extracted locally (find the newlines around the match), and several
+            # matches on one line collapse to a single entry (merging spans);
+            # lines never span blocks, so deduping within the block suffices.
+            #
+            # When line numbers are shown, the line number is tracked with a
+            # newline cursor advanced from match to match (matches arrive in
+            # ascending order) instead of bisecting a full offsets array.  When
+            # they are not, a placeholder 0 is used.
+            data = block.data
+            numbered = opts.show_line_numbers or opts.show_emacs
+            results: BlockContextType = []
+            seen: dict[int, int] = {}
+            cursor_pos = 0
+            cursor_line = 0
+            for match in self.regex_m.finditer(data, block.start, block.end):
+                ms = match.start()
+                line_start = data.rfind("\n", 0, ms) + 1
+                new_span = (ms - line_start, match.end() - line_start)
+                idx = seen.get(line_start)
+                if idx is not None:
+                    # Another match on a line already recorded: merge the span so
+                    # every occurrence can be colored (matches the full path,
+                    # which always populates spans regardless of --color).
+                    old = results[idx]
+                    results[idx] = (old[0], old[1], old[2], [*(old[3] or []), new_span])
+                    continue
+                if numbered:
+                    cursor_line += data.count("\n", cursor_pos, ms)
+                    cursor_pos = ms
+                    lineno = cursor_line + line_num_offset
+                else:
+                    lineno = 0
+                nl = data.find("\n", match.end())
+                line_end = len(data) if nl < 0 else nl + 1
+                seen[line_start] = len(results)
+                results.append((lineno, MATCH, data[line_start:line_end], [new_span]))
+            # The next block needs this block's line count to offset its numbers.
+            block_line_count = data.count("\n", block.start, block.end) if numbered else None
+            return (block_line_count, results)
 
-            before_ctx = [
-                (
-                    i + line_num_offset,
-                    PRE,
-                    block.data[line_offsets[i] : line_offsets[i + 1]],
-                    None,
-                )
-                for i in range(match_line_num - before_count, match_line_num)
-            ]
-            after_ctx = [
-                (
-                    i + line_num_offset,
-                    POST,
-                    block.data[line_offsets[i] : line_offsets[i + 1]],
-                    None,
-                )
-                for i in range(match_line_num + 1, match_line_num + after_count + 1)
-            ]
-            match_ctx = [(match_line_num + line_num_offset, MATCH, match_line, spans)]
-            return before_ctx + match_ctx + after_ctx
+        build_match_context = BuildMatchContext(
+            block=block,
+            before=self.options.before_context,
+            after=self.options.after_context,
+            line_num_offset=line_num_offset,
+            regex=self.regex,
+        )
 
-        # Using re.MULTILINE here, so ^ and $ will work as expected.
-        for match in self.regex_m.finditer(block.data[block.start : block.end]):
-            # Computing line offsets is expensive, so we do it lazily.  We don't
-            # take the extra CPU hit unless there's a regex match in the file.
-            if line_offsets is None:
-                (line_offsets, line_count) = get_line_offsets(block)
-            block_context += build_match_context(match)
+        # Using re.MULTILINE here, so ^ and $ will work as expected.  Pass
+        # pos/endpos instead of slicing block.data to avoid copying the (up to
+        # 16 MB) current region; match offsets are then absolute into block.data.
+        for match in self.regex_m.finditer(block.data, block.start, block.end):
+            build_match_context(match)
 
-        return (line_count, block_context)
+        return (build_match_context.line_count, build_match_context.block_context)
 
-    def uniquify_context(self, context):
-        """Remove duplicate lines from the list of context lines."""
+    def uniquify_context(self, context: BlockContextType) -> BlockContextType:
+        """Remove duplicate lines from the list of context lines.
+
+        A line may produce several MATCH entries (one per match on it); their
+        spans are merged into a single MATCH entry so every occurrence can be
+        colored.
+        """
         context.sort()
         unique_context = []
-        for group in itertools.groupby(context, lambda ikl: ikl[0]):
-            for i, kind, line, matches in group[1]:
-                if kind == MATCH:
-                    # Always use a match.
-                    unique_context.append((i, kind, line, matches))
-                    break
+        for _lineno, group in itertools.groupby(context, lambda ikl: ikl[0]):
+            entries = list(group)  # groupby never yields an empty group
+            match_entry = None
+            merged_spans: list[tuple[int, int]] = []
+            for entry in entries:
+                if entry[1] == MATCH:
+                    # Always prefer a match over PRE/POST context on the same line.
+                    if match_entry is None:
+                        match_entry = entry
+                    if entry[3]:
+                        merged_spans.extend(entry[3])
+            if match_entry is not None:
+                i, kind, line, _spans = match_entry
+                unique_context.append((i, kind, line, merged_spans if merged_spans else None))
             else:
                 # No match, only PRE and/or POST lines. Use the last one, which
                 # should be a POST since we've sorted it that way.
-                unique_context.append((i, kind, line, matches))
+                unique_context.append(entries[-1])
 
         return unique_context
 
-    def report(self, context_lines, filename=None):
+    def report(self, context_lines: BlockContextType, filename: str | None = None) -> str:
         """Return a string showing the results.
 
         Parameters
@@ -324,7 +451,7 @@ class GrepText:
             if self.options.show_filename and filename is not None and not self.options.show_emacs:
                 line = "%s:\n" % filename
                 if self.options.use_color:
-                    line = colorize(line, **COLOR_STYLE.get("filename", {}))
+                    line = STYLES["filename"].apply(line)
                 lines.append(line)
             if self.options.show_emacs:
                 template = "%(filename)s:%(lineno)s: %(line)s"
@@ -333,17 +460,19 @@ class GrepText:
             else:
                 template = "%(line)s"
             for i, kind, line, spans in context_lines:
-                if self.options.use_color and kind == MATCH and "searchterm" in COLOR_STYLE:
-                    style = COLOR_STYLE["searchterm"]
-                    orig_line = line[:]
-                    total_offset = 0
+                if self.options.use_color and kind == MATCH and spans is not None and "searchterm" in STYLES:
+                    style = STYLES["searchterm"]
+                    # Build the colorized line in a single left-to-right pass:
+                    # interleave the unmatched chunks with the colored matches and
+                    # join once, instead of rebuilding the whole line per span.
+                    parts = []
+                    prev = 0
                     for start, end in spans:
-                        old_substring = orig_line[start:end]
-                        start += total_offset
-                        end += total_offset
-                        color_substring = colorize(old_substring, **style)
-                        line = line[:start] + color_substring + line[end:]
-                        total_offset += len(color_substring) - len(old_substring)
+                        parts.append(line[prev:start])
+                        parts.append(style.apply(line[start:end]))
+                        prev = end
+                    parts.append(line[prev:])
+                    line = "".join(parts)
 
                 ns = dict(
                     lineno=i + 1,
@@ -359,7 +488,7 @@ class GrepText:
         text = "".join(lines)
         return text
 
-    def grep_a_file(self, filename, opener=open, encoding="utf8"):
+    def grep_a_file(self, filename: str, opener: types.Opener = open, encoding: str = "utf8") -> str:
         """Grep a single file that actually exists on the file system.
 
         Parameters
@@ -377,16 +506,46 @@ class GrepText:
             The grep results as text.
         """
         # Special-case stdin as "-".
-        if filename == "-":
-            f = sys.stdin
-            filename = "<STDIN>"
-        else:
-            # Always open in binary mode
-            f = opener(filename, "rb")
+        f, filename = (sys.stdin, "<STDIN>") if filename == "-" else (opener(filename, "rb"), filename)
         try:
             unique_context = self.do_grep(f, encoding)
         finally:
-            if filename != "-":
+            if f is not sys.stdin:
                 f.close()
-        report = self.report(unique_context, filename)
-        return report
+        return self.report(unique_context, filename)
+
+    def grep_path(self, filename: str, encoding: str = "utf8") -> str:
+        """Classify and grep a real file in a single open.
+
+        Unlike :meth:`grep_a_file` (which delegates opening to a caller-supplied
+        ``opener``), this opens the file once, decides from the first block
+        whether it is binary (skipped, empty report) or gzip (decompressed), and
+        greps it -- avoiding the second open that content-classification used to
+        cost. Used by the grin CLI; ``-`` reads stdin as text.
+        """
+        if filename == "-":
+            return self.report(self.do_grep(sys.stdin, encoding), "<STDIN>")
+        try:
+            with open(filename, "rb") as fp:
+                head = fp.read(self.options.binary_bytes)
+                if head[:2] == GZIP_MAGIC:
+                    try:
+                        with gzip.open(filename) as gz:
+                            if is_binary_string(gz.read(self.options.binary_bytes)):
+                                return ""
+                            gz.seek(0)
+                            context = self.do_grep(gz, encoding)
+                    # BadGzipFile is an OSError, but a corrupt deflate stream
+                    # raises zlib.error (not an OSError) -- treat both, plus a
+                    # truncated file (EOFError), as "not searchable" rather than
+                    # letting one bad file abort the whole search.
+                    except (OSError, EOFError, zlib.error):
+                        return ""
+                elif is_binary_string(head):
+                    return ""
+                else:
+                    fp.seek(0)
+                    context = self.do_grep(fp, encoding)
+        except OSError:
+            return ""
+        return self.report(context, filename)
