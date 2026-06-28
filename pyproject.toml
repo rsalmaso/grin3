@@ -31,6 +31,9 @@ classifiers = [
     "Topic :: Utilities",
 ]
 
+[project.optional-dependencies]
+re2 = ["pathspec[re2]"]
+
 [project.urls]
 Github = "https://github.com/rsalmaso/grin3"
 Gitlab = "https://gitlab.com/rsalmaso/grin3"

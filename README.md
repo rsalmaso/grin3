@@ -237,6 +237,21 @@ per-repo excludes apply only when its root is at or below where the search
 starts. Paths given explicitly on the command line are always searched, never
 ignored.
 
+### Faster ignore matching (optional)
+
+Ignore-file matching is pure Python by default. For an extra speedup on large
+trees with many ignore rules, install the optional `re2` extra, which pulls in
+[`google-re2`]; [`pathspec`] then uses it automatically:
+
+```bash
+$ python3 -m pip install "grin3[re2]"
+```
+
+This is entirely optional — without it grin uses pathspec's built-in pure-Python
+matcher. Note that `google-re2` is a compiled package and currently ships no
+free-threaded wheels, so the extra may not install on a free-threaded interpreter;
+the pure-Python matcher is used there.
+
 ## Parallelism
 
 grin searches files in parallel by default, using one worker per CPU. The output
@@ -363,3 +378,5 @@ $ uv run --python 3.15 -m unittest discover tests
 [find]: http://www.gnu.org/software/findutils/
 [pip]: https://pip.pypa.io/en/stable/
 [ruff]: https://docs.astral.sh/ruff/
+[pathspec]: https://pypi.org/project/pathspec/
+[google-re2]: https://pypi.org/project/google-re2/
